@@ -512,7 +512,7 @@ private fun TabsHost(
     val pickTab: (Int) -> Unit = { profileMenu = false; onTab(it) }
     val goProfile: (String?) -> Unit = { page ->
         profileMenu = false
-        openProfileShortcut(page)
+        openProfilePage(page)
         onTab(tabs.lastIndex)
     }
     val visited = remember { mutableListOf(tab) }
