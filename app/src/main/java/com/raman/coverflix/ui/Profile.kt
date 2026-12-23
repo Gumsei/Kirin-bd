@@ -69,7 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raman.coverflix.data.AppData
-import com.raman.coverflix.data.Extras
+import com.raman.coverflix.data.ExternalApiPrefs
 import com.raman.coverflix.data.AniList
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -98,32 +98,10 @@ internal class SettingItem(
 )
 
 /** Which page of the Profile tab is open: null = the profile itself, "settings" and its sub-pages above it. Kept globally so it survives opening Appearance and coming back. */
-private object ProfileNav {
-    private var current by mutableStateOf<String?>(null)
-
-    /** The page the Profile menu opened directly, so Back returns to the profile and not to Settings. */
-    var shortcut: String? = null
-    private val scrollStates = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
-
-    /** Going deeper starts the new page at its top; coming back keeps the page you return to where you left it. */
-    var page: String?
-        get() = current
-        set(v) {
-            if (v != null && depthOf(v) > depthOf(current)) scrollStates.remove(v)
-            if (v != shortcut) shortcut = null
-            current = v
-        }
-
-    fun scrollFor(key: String): androidx.compose.foundation.lazy.LazyListState =
-        scrollStates.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
-}
-
-/** The scroll state a Profile-tab page should use, so it survives opening a sub-page and coming back. */
-internal val LocalPageListState = androidx.compose.runtime.compositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
+private object ProfileNav { var page by mutableStateOf<String?>(null) }
 
 private fun parentOf(p: String?): String? = when {
     p == null || p == "settings" -> null // Settings sits right above the Profile page (the tab's root)
-    p == ProfileNav.shortcut -> null // opened straight from the Profile menu: Back goes to the profile
     p.startsWith("repo:") || p.startsWith("nuvio:") || p.startsWith("ani:") -> "sources"
     else -> "settings"
 }
@@ -137,12 +115,6 @@ private fun depthOf(p: String?): Int = when {
 
 /** Jump straight to a Profile sub-page (used by "Connect account", "Open Sources", manga settings). */
 fun openProfilePage(page: String?) { ProfileNav.page = page }
-
-/** Opens a Profile page from the Profile menu in the bottom bar; Back then returns to the profile itself. */
-fun openProfileShortcut(page: String?) {
-    ProfileNav.shortcut = page
-    ProfileNav.page = page
-}
 
 /**
  * Profile tab. The profile itself (avatar, who's watching, library) is the root; the gear in its top bar opens
@@ -172,7 +144,6 @@ fun ProfileScreen(
         label = "profilePage"
     ) { p ->
         val back = { ProfileNav.page = parentOf(p) }
-        androidx.compose.runtime.CompositionLocalProvider(LocalPageListState provides ProfileNav.scrollFor(p ?: "home")) {
         when {
             p == null -> ProfileHome(data, onOpen, onSwitchProfile, listState = listState) { ProfileNav.page = it }
             p == "settings" -> SettingsPage(data, onAppearance, back) { ProfileNav.page = it }
@@ -180,8 +151,6 @@ fun ProfileScreen(
             p == "sources" -> SourcesPage(data, back) { ProfileNav.page = it }
             p == "streaming" -> StreamingPage(data, back)
             p == "manga" -> MangaSettingsPage(data, back)
-            p == "m3u" -> M3uPage(back)
-            p == "tmdb" -> TmdbKeyPage(back)
             p == "manga_sources" -> MangaSourcesPage(data, onManga, back)
             p == "manga_extensions" -> MangaExtensionsScreen(data, back)
             p == "data" -> DataPage(data, back)
@@ -193,8 +162,8 @@ fun ProfileScreen(
             p.startsWith("repo:") -> RepoPage(data, p.removePrefix("repo:").toIntOrNull() ?: -1, back)
             p.startsWith("nuvio:") -> NuvioRepoPage(data, p.removePrefix("nuvio:").toIntOrNull() ?: -1, back)
             p.startsWith("ani:") -> AniRepoPage(data, p.removePrefix("ani:").toIntOrNull() ?: -1, back)
+            p == "developer" -> DeveloperPage(back)
             else -> AboutPage(back)
-        }
         }
     }
 }
@@ -205,7 +174,7 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
     val ctx = LocalContext.current
     val anime = listOf(data.aniAccount, data.malAccount).count { it != null }
     val me = data.activeProfile
-    PageScaffold("Settings", "Make KIRIN yours", onBack) {
+    PageScaffold("Settings", "Make Reikai yours", onBack) {
         item {
             val cs = MaterialTheme.colorScheme
             var layoutDialog by remember { mutableStateOf(false) }
@@ -237,13 +206,9 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
                         value = null, onClick = onAppearance
                     ),
                     SettingItem(
-                        Ti.Language, "Language", "Choose the language KIRIN is shown in",
+                        Ti.Language, "Language", "Choose the language Reikai is shown in",
                         value = languageSummary()
-                    ) { languageDialog = true },
-                    SettingItem(
-                        Ti.User, "Hide profile picker", "Skip \u201CWho\u2019s watching?\u201D when the app opens",
-                        value = if (Extras.hidePicker) "On" else "Off", chevron = false
-                    ) { Extras.hidePicker = !Extras.hidePicker }
+                    ) { languageDialog = true }
                 ),
                 top = 24.dp, horizontal = 0.dp
             )
@@ -257,7 +222,6 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
                 top = 24.dp, horizontal = 0.dp
             )
             NotifyPrefs.init(ctx)
-            Extras.init(ctx)
             SettingsGroup(
                 "Stay in the loop",
                 listOf(
@@ -289,26 +253,6 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
                 top = 24.dp, horizontal = 0.dp
             )
             SettingsGroup(
-                "Metadata",
-                listOf(
-                    SettingItem(
-                        Ti.Database, "TMDB key", "Built-in key, or use your own",
-                        value = if (Extras.useOwnTmdb && Extras.ownTmdbKey.isNotBlank()) "Own" else "Built-in"
-                    ) { onPage("tmdb") }
-                ),
-                top = 24.dp, horizontal = 0.dp
-            )
-            SettingsGroup(
-                "Live TV",
-                listOf(
-                    SettingItem(
-                        Ti.DeviceTv, "Live TV (M3U)", "Paste your playlist link and watch your channels",
-                        value = if (Extras.m3uUrl.isNotBlank()) "On" else null
-                    ) { onPage("m3u") }
-                ),
-                top = 24.dp, horizontal = 0.dp
-            )
-            SettingsGroup(
                 "Manga",
                 listOf(
                     SettingItem(Ti.Book, "Manga sources", "Browse, pin and configure installed sources") { onPage("manga_sources") },
@@ -332,10 +276,14 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
             SettingsGroup(
                 "About",
                 listOf(
-                    SettingItem(Ti.Share, "Report a bug", "Opens the bug page on GitHub", chevron = false) {
-                        openUrl(ctx, "https://github.com/Abinpj1/Kirin-/pulls")
+                    SettingItem(Ti.Share, "Report a bug", "Send us what went wrong, with device details", chevron = false) {
+                        sendBugReport(ctx)
                     },
-                    SettingItem(Ti.InfoCircle, "About KIRIN", "Version, updates and feedback") { onPage("about") }
+                    SettingItem(
+                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
+                        "About developer", "Developer card, UPI support and GitHub"
+                    ) { onPage("developer") },
+                    SettingItem(Ti.InfoCircle, "About Reikai", "Version, updates and feedback") { onPage("about") }
                 ),
                 top = 24.dp, horizontal = 0.dp
             )
@@ -584,10 +532,8 @@ internal fun PageScaffold(title: String, subtitle: String, onBack: (() -> Unit)?
     val tv = FlixLayout.isTv
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val side = if (tv) ((screenW - 80 - 760) / 2).coerceAtLeast(40).dp else 20.dp
-    val listState = LocalPageListState.current ?: rememberLazyListState()
     LazyColumn(
         Modifier.fillMaxSize().blurSource(LocalHaze.current).statusBarsPadding(),
-        state = listState,
         contentPadding = PaddingValues(start = side, end = side, top = if (tv) 28.dp else 12.dp, bottom = if (tv) 48.dp else 140.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -805,17 +751,13 @@ private fun healthGroups(data: AppData): List<Pair<String, List<HealthRow>>> {
     val all = SourceHealth.all()
     val prefixes = listOf("CloudStream · " to "CloudStream", "Aniyomi · " to "Aniyomi", "Nuvio · " to "Nuvio plugins")
     val order = compareByDescending<HealthRow> { it.rec?.plays ?: 0 }.thenBy { it.name.lowercase() }
-    // Only what is installed right now. The device keeps old records of sources you removed; those are not listed.
-    val live = LinkedHashSet<String>()
-    runCatching { data.csHost.apis().forEach { live.add("CloudStream · " + it.name) } }
-    runCatching { data.aniHost.sources().forEach { live.add("Aniyomi · " + it.source.name) } }
-    data.nuvioInstalled.forEach { live.add("Nuvio · " + it.name) }
     val out = ArrayList<Pair<String, List<HealthRow>>>()
     for ((prefix, label) in prefixes) {
-        val rows = live.filter { it.startsWith(prefix) }.map { k -> HealthRow(k, k.removePrefix(prefix), all[k]) }.sortedWith(order)
+        val rows = all.filterKeys { it.startsWith(prefix) }.map { (k, r) -> HealthRow(k, k.removePrefix(prefix), r) }.sortedWith(order)
         if (rows.isNotEmpty()) out += label to rows
     }
-    val addonRows = data.addons.map { it.name }
+    val plugin = prefixes.map { it.first }
+    val addonRows = (data.addons.map { it.name } + all.keys.filter { k -> plugin.none { k.startsWith(it) } })
         .distinct().map { HealthRow(it, it, all[it]) }.sortedWith(order)
     if (addonRows.isNotEmpty()) out += "Nuvio / Stremio addons" to addonRows
     return out
@@ -832,19 +774,11 @@ private fun HealthLine(row: HealthRow) {
         r.avgMs > 8_000 -> Triple("Slow", cs.surfaceContainerHighest, cs.onSurface)
         else -> Triple("Working", cs.primaryContainer, cs.onPrimaryContainer)
     }
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(row.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            if (r != null && r.avgMs > 0) Text("%.1fs".format(r.avgMs / 1000.0), color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.width(10.dp))
-            InfoPill(label, bg, fg)
-        }
-        // Why the last attempt went wrong (shown after a run, e.g. "Test all").
-        val note = SourceHealth.note(row.key)
-        if (note != null && label != "Working") Text(
-            note, Modifier.padding(bottom = 8.dp), color = cs.mutedText, style = MaterialTheme.typography.labelSmall,
-            maxLines = 3, overflow = TextOverflow.Ellipsis
-        )
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(row.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (r != null && r.avgMs > 0) Text("%.1fs".format(r.avgMs / 1000.0), color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.width(10.dp))
+        InfoPill(label, bg, fg)
     }
 }
 
@@ -852,13 +786,48 @@ private fun HealthLine(row: HealthRow) {
 @Composable
 private fun StreamingPage(data: AppData, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var externalEnabled by remember { mutableStateOf(ExternalApiPrefs.isEnabled(context)) }
+    var movieTemplate by remember { mutableStateOf(ExternalApiPrefs.movieTemplate(context)) }
+    var tvTemplate by remember { mutableStateOf(ExternalApiPrefs.tvTemplate(context)) }
     var tick by remember { mutableIntStateOf(0) } // health is not Compose state: bump to re-read
     var testing by remember { mutableStateOf(false) }
     LaunchedEffect(testing) { while (testing) { delay(1_200); tick++ } }
-    // CloudStream and Aniyomi sources only exist once their plugins are loaded: load them so the list is complete.
-    LaunchedEffect(Unit) { runCatching { data.csHost.ensureLoaded(); data.aniHost.ensureLoaded() }; tick++ }
-    val groups = remember(tick, data.addons.size, data.nuvioInstalled.size, data.csInstalled.size) { healthGroups(data) }
+    val groups = remember(tick, data.addons.size) { healthGroups(data) }
     PageScaffold("Streaming", "", onBack) {
+        item { SourceHeader("External streaming API", 0) }
+        item {
+            Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                SwitchRow(
+                    "Use external API for movies and TV",
+                    "When enabled, Reikai opens the configured player inside the app instead of searching installed sources.",
+                    externalEnabled
+                ) {
+                    externalEnabled = it
+                    ExternalApiPrefs.setEnabled(context, it)
+                }
+                Text("Movie player URL template", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Bold)
+                Text("Use {id} for the TMDB or IMDb ID.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                ProfileField(movieTemplate, { movieTemplate = it }, "https://bingeapi.st/embed/movie/{id}")
+                Text("TV episode URL template", Modifier.padding(top = 12.dp), fontWeight = FontWeight.Bold)
+                Text("Use {id}, {season} and {episode}. The URL must be HTTPS.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                ProfileField(tvTemplate, { tvTemplate = it }, "https://bingeapi.st/embed/tv/{id}/{season}/{episode}")
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlixChip("Save templates", true, {
+                        if (ExternalApiPrefs.saveTemplates(context, movieTemplate, tvTemplate)) {
+                            Toast.makeText(context, "External API templates saved", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Check both HTTPS URL templates and their placeholders", Toast.LENGTH_LONG).show()
+                        }
+                    })
+                    FlixChip("BingeAPI defaults", false, {
+                        ExternalApiPrefs.restoreDefaults(context)
+                        movieTemplate = ExternalApiPrefs.movieTemplate(context)
+                        tvTemplate = ExternalApiPrefs.tvTemplate(context)
+                    })
+                }
+            }
+        }
         item { SourceHeader("Playback", 0) }
         item { PlaybackSettings(data) }
         item {
@@ -928,7 +897,7 @@ private fun PlaybackSettings(data: AppData) {
     val cacheMb = remember(tick) { PlayerEngine.cacheBytes() / (1024 * 1024) }
     Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 10.dp)) {
         SwitchRow(
-            "Auto-resolve", "Press Play and KIRIN searches every source at once, checks the best links and starts one. No list to scroll.",
+            "Auto-resolve", "Press Play and Reikai searches every source at once, checks the best links and starts one. No list to scroll.",
             data.autoResolve
         ) { data.updateAutoResolve(it) }
         SwitchRow(
@@ -981,7 +950,7 @@ private fun NotificationsPage(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().flixCard().padding(16.dp)) {
                 Text("Notifications are blocked", fontWeight = FontWeight.Bold)
                 Text(
-                    "Android isn’t letting KIRIN post alerts yet. Allow them to get new releases, trending titles and new episodes.",
+                    "Android isn’t letting Reikai post alerts yet. Allow them to get new releases, trending titles and new episodes.",
                     Modifier.padding(top = 2.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
                 )
                 FlixChip("Allow notifications", true, {
@@ -1029,14 +998,9 @@ internal fun SubtitleSettingsPage(onBack: () -> Unit) {
 private fun PlayerSettingsPage(onBack: () -> Unit) {
     val p = PlayerPrefs
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Extras.init(ctx)
     PageScaffold("Player", "How videos play and what you see", onBack) {
         item {
             Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                SwitchRow(
-                    "Skip the audio language question", "Don\u2019t ask for a language when you press play. All streams are listed, in any language.",
-                    Extras.skipLanguagePrompt
-                ) { Extras.skipLanguagePrompt = it }
                 SwitchRow("Autoplay next episode", "Start the next one when an episode ends.", p.autoNext) { p.updateAutoNext(it) }
                 SwitchRow("Details while paused", "Show the You’re watching card after a few seconds.", p.pauseInfo) { p.updatePauseInfo(it) }
                 SwitchRow("Picture in picture", "Shrink the video into a floating window when you leave the app.", p.autoPip) { p.updateAutoPip(it) }
@@ -1588,7 +1552,7 @@ private fun AccountCard(
             }
         } else {
             Text(
-                if (configured) "Sign in on $label’s own page with your $label account. KIRIN never sees your password."
+                if (configured) "Sign in on $label’s own page with your $label account. Reikai never sees your password."
                 else "Sign-in for $label isn’t set up in this build yet. The developer adds the app’s OAuth client ID when building (see the README).",
                 Modifier.padding(top = 12.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
             )
@@ -1629,14 +1593,106 @@ private fun DataPage(data: AppData, onBack: () -> Unit) {
     }
 }
 
-private const val DEVELOPER_EMAIL = "walkersleeps916@gmail.com"
+private const val DEVELOPER_NAME = "Raman Singh"
+private const val DEVELOPER_UPI_ID = "raman6369@fam"
+private const val DEVELOPER_GITHUB = "https://github.com/raman-codes-6368"
+private const val DEVELOPER_IMAGE_URL = "https://github.com/raman-codes-6368.png"
+private const val DEVELOPER_EMAIL = "880ramansingh@gmail.com"
+
+private fun upiPayString(upiId: String, name: String): String =
+    "upi://pay?pa=$upiId&pn=${java.net.URLEncoder.encode(name, "UTF-8")}&cu=INR"
+
+private fun qrBitmap(content: String, sizePx: Int = 512): android.graphics.Bitmap {
+    val hints = mapOf(
+        com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H,
+        com.google.zxing.EncodeHintType.MARGIN to 0
+    )
+    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(content, com.google.zxing.BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.RGB_565)
+    for (x in 0 until sizePx) for (y in 0 until sizePx)
+        bmp.setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+    return bmp
+}
+
+@Composable
+private fun DeveloperPage(onBack: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    var qr by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(Unit) {
+        qr = kotlinx.coroutines.withContext<androidx.compose.ui.graphics.ImageBitmap?>(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { qrBitmap(upiPayString(DEVELOPER_UPI_ID, DEVELOPER_NAME)).asImageBitmap() }.getOrNull()
+        }
+    }
+    PageScaffold("About developer", "The person behind Reikai", onBack) {
+        item {
+            Column(
+                Modifier.fillMaxWidth().flixCard().padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    coil.compose.AsyncImage(
+                        model = coil.request.ImageRequest.Builder(ctx).data(DEVELOPER_IMAGE_URL).crossfade(true).build(),
+                        contentDescription = "Developer profile",
+                        modifier = Modifier.size(72.dp).clip(CircleShape).border(2.dp, cs.primary, CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(DEVELOPER_NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Independent Developer", color = cs.mutedText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Box(
+                    Modifier.padding(top = 20.dp).size(200.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(18.dp),
+                    Alignment.Center
+                ) {
+                    val bmp = qr
+                    if (bmp != null) androidx.compose.foundation.Image(bmp, "UPI QR code", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
+                Text(
+                    "SUPPORT VIA UPI", Modifier.padding(top = 14.dp), color = cs.primary,
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
+                )
+                Row(
+                    Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(cs.surfaceContainerHigh)
+                        .clickable {
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", DEVELOPER_UPI_ID))
+                            Toast.makeText(ctx, "UPI ID copied: $DEVELOPER_UPI_ID", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(DEVELOPER_UPI_ID, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Icon(androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.ic_copy_custom), "Copy UPI ID", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            SettingsGroup(
+                "Find me online",
+                listOf(
+                    SettingItem(
+                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
+                        "GitHub profile", "raman-codes-6368"
+                    ) { openUrl(ctx, DEVELOPER_GITHUB) }
+                ),
+                top = 12.dp, horizontal = 0.dp
+            )
+        }
+    }
+}
 
 @Composable
 private fun AboutPage(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val version = remember { UpdateChecker.installedVersion(ctx) }
-    PageScaffold("About", "KIRIN", onBack) {
+    var checking by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var updateToShow by remember { mutableStateOf<UpdateInfo?>(null) }
+    PageScaffold("About", "Reikai", onBack) {
         item {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer)
@@ -1647,7 +1703,7 @@ private fun AboutPage(onBack: () -> Unit) {
                     androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.reikai_logo), null,
                     Modifier.size(88.dp)
                 )
-                Text("KIRIN", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text("Reikai", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
                 Text("Version $version", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text(
                     "Movies, series, anime and manga in one Material 3 Expressive app.",
@@ -1664,11 +1720,35 @@ private fun AboutPage(onBack: () -> Unit) {
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_feedback),
                         "For feedback", DEVELOPER_EMAIL, chevron = false
-                    ) { /* switched off for now */ },
+                    ) {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:$DEVELOPER_EMAIL"))
+                                    .putExtra(Intent.EXTRA_SUBJECT, "Reikai app feedback")
+                            )
+                        }
+                    },
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_updates),
-                        "Check for updates", "Not available yet", chevron = false
-                    ) { /* switched off for now: it would look at the original project's releases */ }
+                        "Check for updates",
+                        when {
+                            checking -> "Checking GitHub…"
+                            status != null -> status!!
+                            else -> "v$version · tap to check"
+                        }
+                    ) {
+                        if (!checking) {
+                            checking = true
+                            scope.launch {
+                                when (val r = UpdateChecker.check(ctx, ignoreSkipped = false)) {
+                                    is UpdateResult.Available -> { status = "Version ${r.info.versionName} is available"; updateToShow = r.info }
+                                    is UpdateResult.UpToDate -> status = "v${r.installed} · You're up to date"
+                                    is UpdateResult.Failed -> status = r.reason
+                                }
+                                checking = false
+                            }
+                        }
+                    }
                 ),
                 top = 12.dp, horizontal = 0.dp
             )
@@ -1678,29 +1758,34 @@ private fun AboutPage(onBack: () -> Unit) {
                 "Community",
                 listOf(
                     SettingItem(
-                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_telegram),
-                        "Join our Telegram", "Official KIRIN community · t.me/kirin_chat_T"
-                    ) { openUrl(ctx, "https://t.me/kirin_chat_T") },
+                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_reddit),
+                        "Join our subreddit", "Official community on Reddit · r/ReikaiApp"
+                    ) { openUrl(ctx, CommunityLinks.REDDIT) },
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
-                        "KIRIN on GitHub", "Source code, releases and issues"
-                    ) { openUrl(ctx, "https://github.com/Abinpj1/Kirin-") }
+                        "Reikai on GitHub", "Source code, releases and issues"
+                    ) { openUrl(ctx, CommunityLinks.GITHUB) }
                 ),
                 top = 12.dp, horizontal = 0.dp
             )
         }
         item {
             Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                SwitchRow("Check automatically", "Off for now", false) { /* switched off for now */ }
+                SwitchRow(
+                    "Check automatically",
+                    if (UpdatePrefs.autoCheck) "Looks for new GitHub releases when the app opens." else "Off",
+                    UpdatePrefs.autoCheck
+                ) { UpdatePrefs.setAutoCheck(ctx, it) }
             }
         }
         item {
             InfoCard(
-                "This product uses the TMDB API but is not endorsed or certified by TMDB. KIRIN does not host any media; " +
+                "This product uses the TMDB API but is not endorsed or certified by TMDB. Reikai does not host any media; " +
                         "streams come from the addons you install."
             )
         }
     }
+    updateToShow?.let { ReikaiUpdateDialog(it) { updateToShow = null } }
 }
 
 @Composable
@@ -2071,6 +2156,20 @@ fun WhoIsWatching(data: AppData, onDone: () -> Unit) {
 }
 
 /** Emails/shares a bug report prefilled with app and device details (no account or server involved). */
+private fun sendBugReport(ctx: android.content.Context) {
+    val v = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    val body = "What happened:\n\n\nWhat I expected:\n\n\n---\nCoverFlix $v\n" +
+            "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
+            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+    val i = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Reikai bug report ($v)")
+        putExtra(Intent.EXTRA_TEXT, body)
+    }
+    runCatching { ctx.startActivity(Intent.createChooser(i, "Send bug report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { Toast.makeText(ctx, "No app available to send the report", Toast.LENGTH_SHORT).show() }
+}
+
 @Composable
 private fun SecurityPage(data: AppData, onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -2105,7 +2204,7 @@ private fun SecurityPage(data: AppData, onBack: () -> Unit) {
                     data.adultUnlocked
                 ) { on -> if (!on) data.updateAdultUnlocked(false) else dlg = "adult-age" }
             }
-            InfoCard("Your PIN is never stored, only a salted hash of it, and only on this device. If you forget it, the only reset is clearing KIRIN's storage in Android Settings, which also removes all profiles.")
+            InfoCard("Your PIN is never stored, only a salted hash of it, and only on this device. If you forget it, the only reset is clearing Reikai's storage in Android Settings, which also removes all profiles.")
         }
     }
     when (dlg) {
@@ -2139,12 +2238,12 @@ private fun PrivacyPage(onBack: () -> Unit) {
     PageScaffold("Privacy policy", "What stays on your device", onBack) {
         item {
             val sections = listOf(
-                "On your device" to "Your watchlist, watch history, continue watching, settings and profiles are stored on your device. KIRIN needs no account of its own, and has no ads. It does not sell, rent or share your data.",
+                "On your device" to "Your watchlist, watch history, continue watching, settings and profiles are stored on your device. Reikai needs no account of its own, and has no ads. It does not sell, rent or share your data.",
                 "Profile lock" to "A profile PIN is stored only as a salted hash on your device. It is never sent anywhere.",
                 "AniList & MyAnimeList (optional)" to "If you connect them, sign-in tokens are stored encrypted on your device and used only to sync your anime list with those services. Disconnect any time in Settings › Anime accounts.",
-                "Third-party services" to "KIRIN reads public movie and anime information from TMDB and AniList. Streams come from addons and sources you install yourself, and they connect to their own websites; their privacy policies apply to them.",
+                "Third-party services" to "Reikai reads public movie and anime information from TMDB and AniList. Streams come from addons and sources you install yourself, and they connect to their own websites; their privacy policies apply to them.",
                 "Bug reports" to "A report contains what you write plus the app version and device model. You choose which app sends it.",
-                "Deleting your data" to "Clear storage for KIRIN in Android Settings, or use Settings › Data & storage to clear history and continue watching."
+                "Deleting your data" to "Clear storage for Reikai in Android Settings, or use Settings › Data & storage to clear history and continue watching."
             )
             sections.forEach { (h, t) ->
                 Column(Modifier.padding(bottom = 18.dp)) {
