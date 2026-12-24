@@ -246,7 +246,17 @@ fun CoverFlixApp() {
     val top = stack.lastOrNull { !it.closing }
     LaunchedEffect(tab, top) { barHidden = false }
 
-    fun push(r: Route) { stack.add(NavEntry(r, tab)) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun push(r: Route) {
+        // A search box underneath keeps its focus, so its keyboard would follow onto the new page.
+        // Not on TV, where focus is what the remote moves around.
+        if (!FlixLayout.isTv) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+        stack.add(NavEntry(r, tab))
+    }
     fun pop() { stack.lastOrNull { !it.closing }?.closing = true }
     fun goProfile(page: String) { stack.clear(); openProfilePage(page); tab = 3; watch?.mode = WatchMode.MINI }
     val open: (Title) -> Unit = { title -> data.addRecent(title); push(Route.Detail(title)) }
