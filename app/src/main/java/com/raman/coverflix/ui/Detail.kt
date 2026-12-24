@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.border
+import android.app.Dialog
 import android.content.Intent
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
@@ -67,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +123,8 @@ fun DetailScreen(
     var tmdbEpisodes by remember(t.key) { mutableStateOf<List<Episode>>(emptyList()) }
     var season by remember(t.key) { mutableIntStateOf(1) }
     var streamReq by remember { mutableStateOf<StreamReq?>(null) }
+    var externalPlayerUrl by remember(t.key) { mutableStateOf<String?>(null) }
+    var externalPlayerTitle by remember(t.key) { mutableStateOf(t.name) }
     var noSources by remember { mutableStateOf(false) }
     var downloading by remember(t.key) { mutableStateOf(false) } // the next pick is saved instead of played
     val fromAddon = t.src.startsWith("http")
@@ -225,7 +233,7 @@ fun DetailScreen(
         val id = externalApiId()
         val url = id?.let { ExternalApiPrefs.movieUrl(ctx, it) }
         if (url == null) Toast.makeText(ctx, "External API: check the movie URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
-        else ExternalPlayerActivity.open(ctx, url, t.name)
+        else { externalPlayerTitle = t.name; externalPlayerUrl = url }
         return true
     }
 
@@ -238,7 +246,7 @@ fun DetailScreen(
         val id = externalApiId()
         val url = id?.let { ExternalApiPrefs.tvUrl(ctx, it, episode.season, episode.number) }
         if (url == null) Toast.makeText(ctx, "External API: check the TV URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
-        else ExternalPlayerActivity.open(ctx, url, "${t.name} · S${episode.season}E${episode.number}")
+        else { externalPlayerTitle = "${t.name} · S${episode.season}E${episode.number}"; externalPlayerUrl = url }
         return true
     }
     // Cast names open their page in the app (TMDB / AniList); without a TMDB key a web search is all there is.
@@ -266,6 +274,7 @@ fun DetailScreen(
 
     // Overscroll at the top stretches + enlarges the hero; the buttons on top stay put.
     val scroll = rememberScrollState()
+    LaunchedEffect(externalPlayerUrl) { if (externalPlayerUrl != null) scroll.animateScrollTo(0) }
     val stretch = rememberHeroStretchState(maxStretch = 180.dp) { scroll.value == 0 }
     val heroH = (LocalConfiguration.current.screenHeightDp * 0.68f).dp.coerceIn(460.dp, 660.dp)
     val heroPx = with(LocalDensity.current) { heroH.toPx() }
@@ -399,6 +408,35 @@ fun DetailScreen(
 
     Box(Modifier.fillMaxSize().background(cs.background)) {
         Column(Modifier.fillMaxSize().blurSource(LocalHaze.current).nestedScroll(stretch.nestedScrollConnection).verticalScroll(scroll)) {
+            if (externalPlayerUrl != null) {
+                Column(Modifier.fillMaxWidth().background(Color.Black).padding(bottom = 10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            externalPlayerTitle,
+                            Modifier.weight(1f),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "✕ Close",
+                            Modifier.clip(RoundedCornerShape(20.dp)).clickable { externalPlayerUrl = null }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    ExternalInlinePlayer(
+                        url = externalPlayerUrl!!,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    )
+                }
+            }
             Box(
                 Modifier.fillMaxWidth()
                     .heroStretchHeight(heroH) { stretch.stretchPx }
@@ -949,4 +987,74 @@ private fun Modifier.bleedHorizontally(h: androidx.compose.ui.unit.Dp): Modifier
     val px = h.roundToPx()
     val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + px * 2))
     layout(constraints.maxWidth, placeable.height) { placeable.place(-px, 0) }
+}
+
+
+/** Embedded external player: portrait stays in the detail page; video fullscreen is handled separately. */
+@Composable
+private fun ExternalInlinePlayer(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val webView = remember(url) {
+        WebView(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean = request?.url?.scheme != "https"
+            }
+            webChromeClient = object : WebChromeClient() {
+                private var fullscreenDialog: Dialog? = null
+                private var fullscreenCallback: CustomViewCallback? = null
+
+                override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
+                    if (view == null || fullscreenDialog != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                    dialog.setContentView(view)
+                    dialog.setOnDismissListener {
+                        fullscreenCallback?.onCustomViewHidden()
+                        fullscreenCallback = null
+                        fullscreenDialog = null
+                    }
+                    fullscreenCallback = callback
+                    fullscreenDialog = dialog
+                    dialog.show()
+                }
+
+                override fun onHideCustomView() {
+                    fullscreenDialog?.dismiss()
+                    fullscreenDialog = null
+                }
+            }
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(webView) {
+        webView.loadUrl(url)
+        onDispose {
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+            webView.stopLoading()
+            webView.destroy()
+            CookieManager.getInstance().flush()
+        }
+    }
+
+    AndroidView(
+        factory = { webView },
+        modifier = modifier,
+        update = { }
+    )
 }
