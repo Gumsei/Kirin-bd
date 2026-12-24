@@ -413,7 +413,10 @@ internal fun WatchOverlay(
                 .background(Color.Black)
                 .then(gestures)
         ) {
-            PlayerScreen(session, data, collapse)
+            val embed = session.now?.embed == true
+            if (embed) EmbedPlayer(session, data) else PlayerScreen(session, data, collapse)
+            // A WebView swallows touches, so the mini player needs its own layer to be tapped and dragged.
+            if (embed && mode == WatchMode.MINI) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { session.mode = WatchMode.INLINE } })
             if (mode == WatchMode.MINI && !inPip) MiniControls(session, onClose)
         }
     }
@@ -437,6 +440,7 @@ private fun MiniControls(session: WatchSession, onClose: () -> Unit) {
                 .clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
             Alignment.Center
         ) { Icon(Ti.Maximize, "Open player", Modifier.size(15.dp), tint = Color.White) }
+        if (session.now?.embed != true) {
         val toggle: () -> Unit = {
             val p = session.player
             if (p != null) {
@@ -452,6 +456,7 @@ private fun MiniControls(session: WatchSession, onClose: () -> Unit) {
         ) {
             if (session.buffering && !session.ready) FlixSpinner(Modifier.size(20.dp), Color.White, strokeWidth = 2.dp)
             else Icon(if (session.playing) Ti.Pause else Ti.Play, if (session.playing) "Pause" else "Play", Modifier.size(20.dp), tint = Color.White)
+        }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.5.dp).background(Color.White.copy(alpha = 0.2f)))
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(prog.coerceIn(0f, 1f)).height(2.5.dp).background(cs.primary))
@@ -496,8 +501,10 @@ private fun WatchPage(
     val isShow = c != null && (c.streamType == "series" || c.streamType == "anime")
     val nextEp = if (c != null && eps != null) eps.next(c.videoId) else null
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val canSwitch = c != null && c.streamType.isNotBlank()
-    val canDownload = c != null && session.nowUrl.startsWith("http") && !session.nowUrl.startsWith("http://127.0.0.1")
+    // The website has its own source, audio, subtitle and speed controls inside the player.
+    val embed = c?.embed == true
+    val canSwitch = !embed && c != null && c.streamType.isNotBlank()
+    val canDownload = !embed && c != null && session.nowUrl.startsWith("http") && !session.nowUrl.startsWith("http://127.0.0.1")
     val ask: (String) -> Unit = { name -> if (session.player != null) session.panelRequest = name }
     val play: (PlayerEpisode) -> Unit = { e ->
         FlixHaptics.perform(view, Haptic.CLICK)
@@ -514,7 +521,7 @@ private fun WatchPage(
     val genres = detail?.genres.orEmpty()
     val hasEpisodes = isShow && eps != null && (eps.shown.isNotEmpty() || eps.loading || eps.tabs.isNotEmpty())
     // Index of the "Episodes" header in the list below (title, actions, up next?, autoplay?, about?).
-    val episodesIndex = 2 + (if (nextEp != null) 1 else 0) + (if (isShow) 1 else 0) +
+    val episodesIndex = 2 + (if (nextEp != null) 1 else 0) + (if (isShow && !embed) 1 else 0) +
         (if (overview.isNotBlank() || genres.isNotEmpty()) 1 else 0)
 
     LazyColumn(
@@ -573,13 +580,15 @@ private fun WatchPage(
                     pageScope.launch { runCatching { listState.animateScrollToItem(episodesIndex) } }
                 }
                 if (canSwitch) WpAction(Ti.Server, "Sources") { ask("SOURCES") }
-                WpAction(Ti.Headphones, "Audio") { ask("AUDIO") }
-                WpAction(Ti.Captions, "Subtitles") { ask("SUBTITLES") }
-                WpAction(Ti.PlayerForward, "Speed") { ask("SPEED") }
-                WpAction(Ti.PictureInPicture, "Pop out") { ask("PIP") }
-                WpAction(Ti.Moon, "Sleep timer") { ask("SLEEP") }
+                if (!embed) {
+                    WpAction(Ti.Headphones, "Audio") { ask("AUDIO") }
+                    WpAction(Ti.Captions, "Subtitles") { ask("SUBTITLES") }
+                    WpAction(Ti.PlayerForward, "Speed") { ask("SPEED") }
+                    WpAction(Ti.PictureInPicture, "Pop out") { ask("PIP") }
+                    WpAction(Ti.Moon, "Sleep timer") { ask("SLEEP") }
+                }
                 if (canDownload) WpAction(Ti.Download, "Download") { c?.let { DownloadStore.start(context, it, session.nowUrl) } }
-                WpAction(Ti.ExternalLink, "External player") { ask("EXTERNAL") }
+                if (!embed) WpAction(Ti.ExternalLink, "External player") { ask("EXTERNAL") }
                 if (t != null) WpAction(Ti.InfoCircle, "Details") { onOpenTitle(t) }
             }
         }
@@ -605,7 +614,7 @@ private fun WatchPage(
                 }
             }
         }
-        if (isShow) item {
+        if (isShow && !embed) item {
             Row(Modifier.padding(horizontal = pad, vertical = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Autoplay next episode", color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
