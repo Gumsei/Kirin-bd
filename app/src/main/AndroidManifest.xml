@@ -70,11 +70,6 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:exported="false" />
 
-        <activity
-            android:name=".ui.ExternalPlayerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
-            android:exported="false" />
-
         <service
             android:name=".ui.FlixDownloadService"
             android:exported="false"
