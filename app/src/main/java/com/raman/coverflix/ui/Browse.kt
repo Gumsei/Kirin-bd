@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +42,10 @@ import com.raman.coverflix.data.CollectionTab
 import com.raman.coverflix.data.MediaCollection
 import com.raman.coverflix.data.RowStyle
 import com.raman.coverflix.data.Title
-import com.raman.coverflix.data.softLoad
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
@@ -89,18 +93,58 @@ private class Pager(val tab: CollectionTab) {
     var loading by mutableStateOf(false)
     var end by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    /** The last request for more didn't get through. It is not the end of the list, so it can be tried again. */
+    var stalled by mutableStateOf(false)
     private var page = 1
 
     suspend fun next() {
         if (loading || end) return
         loading = true
-        val got = withTimeoutOrNull(15_000) { softLoad { tab.load(page) } }.orEmpty()
-        val fresh = got.filter { n -> items.none { it.key == n.key } }
-        items.addAll(fresh)
-        page++
-        if (got.isEmpty() || fresh.isEmpty()) end = true
-        failed = items.isEmpty() && got.isEmpty()
-        loading = false
+        stalled = false
+        // "finally": a cancelled request must never leave the pager stuck on loading.
+        try {
+            var errors = 0
+            var repeats = 0
+            while (true) {
+                // Not softLoad: it turns an error into an empty list, which would look like the end of the list.
+                val got = withTimeoutOrNull(15_000) {
+                    try {
+                        tab.load(page)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                if (got == null) {
+                    if (++errors == 3) {
+                        stalled = items.isNotEmpty()
+                        failed = items.isEmpty()
+                        return
+                    }
+                    delay(1_000L * errors)
+                    continue
+                }
+                if (got.isEmpty()) {
+                    end = true
+                    failed = items.isEmpty()
+                    return
+                }
+                page++
+                val fresh = got.distinctBy { it.key }.filter { n -> items.none { it.key == n.key } }
+                if (fresh.isNotEmpty()) {
+                    items.addAll(fresh)
+                    return
+                }
+                // A page of titles already shown (popularity order shifts between pages): go on to the next one.
+                if (++repeats == 5) {
+                    end = true
+                    return
+                }
+            }
+        } finally {
+            loading = false
+        }
     }
 }
 
@@ -117,7 +161,9 @@ fun CollectionScreen(c: MediaCollection, data: AppData, onBack: () -> Unit, onOp
             last >= grid.layoutInfo.totalItemsCount - 9
         }
     }
-    LaunchedEffect(pager, nearEnd, pager.items.size) { if (nearEnd) pager.next() }
+    // Collected one at a time, so scrolling while a page is on its way doesn't cancel it.
+    LaunchedEffect(pager) { snapshotFlow { nearEnd to pager.items.size }.collect { if (it.first) pager.next() } }
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(cs.background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 20.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,6 +194,11 @@ fun CollectionScreen(c: MediaCollection, data: AppData, onBack: () -> Unit, onOp
                     )
                 }
                 if (pager.loading) item(span = { GridItemSpan(maxLineSpan) }) { Loading(Modifier.fillMaxWidth().padding(20.dp)) }
+                else if (pager.stalled) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                        FlixChip("Retry", false, { scope.launch { pager.next() } })
+                    }
+                }
             }
         }
     }
