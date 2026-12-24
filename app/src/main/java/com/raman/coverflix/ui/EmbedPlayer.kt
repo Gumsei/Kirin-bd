@@ -23,6 +23,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.raman.coverflix.data.AppData
 import com.raman.coverflix.data.ExternalApiPrefs
 import com.raman.coverflix.data.PlaybackSession
@@ -62,6 +64,13 @@ internal fun EmbedPlayer(session: WatchSession, data: AppData) {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // No Android long-press menu: holding means 2x speed.
+            setOnLongClickListener { true }
+            isHapticFeedbackEnabled = false
+            // Runs inside every frame of the page, before the site's own scripts.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(this, TOUCH_SCRIPT, setOf("*"))
+            }
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
@@ -135,3 +144,85 @@ internal fun EmbedPlayer(session: WatchSession, data: AppData) {
     }
     AndroidView({ box }, Modifier.fillMaxSize())
 }
+
+/** Hold for 2x, tap the middle to pause, and no long-press popup on the website player. */
+private val TOUCH_SCRIPT = """
+(function () {
+  if (window.__reikaiTouch) return;
+  window.__reikaiTouch = true;
+  var lockUntil = 0, timer = null, start = null, held = null, oldRate = 1, badge = null;
+  var proto = HTMLMediaElement.prototype, play = proto.play, pause = proto.pause;
+  // While locked, the site can't toggle playback (it can still show or hide its controls).
+  proto.play = function () { return Date.now() < lockUntil ? Promise.resolve() : play.call(this); };
+  proto.pause = function () { if (Date.now() >= lockUntil) pause.call(this); };
+  function lock() { lockUntil = Date.now() + 450; }
+  // Big layers are the video surface; buttons, sliders and menu rows are small and left alone.
+  function surface(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    return r.width * r.height > innerWidth * innerHeight * 0.5;
+  }
+  function middle(x, y) {
+    return x > innerWidth * 0.35 && x < innerWidth * 0.65 && y > innerHeight * 0.3 && y < innerHeight * 0.7;
+  }
+  function boost(target) {
+    var v = document.querySelector('video');
+    if (!v || v.paused) return;
+    held = v;
+    oldRate = v.playbackRate;
+    v.playbackRate = 2;
+    badge = document.createElement('div');
+    badge.textContent = '2\u00d7 speed';
+    badge.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+      'background:rgba(0,0,0,.7);color:#fff;font:bold 13px sans-serif;padding:6px 12px;border-radius:20px;pointer-events:none';
+    (document.fullscreenElement || document.documentElement).appendChild(badge);
+    // Stops the site's own long-press timer.
+    if (window.PointerEvent) target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    target.dispatchEvent(new Event('touchcancel', { bubbles: true }));
+  }
+  function release() {
+    clearTimeout(timer);
+    if (!held) return false;
+    held.playbackRate = oldRate;
+    held = null;
+    if (badge) badge.remove();
+    lock();
+    return true;
+  }
+  function down(e) {
+    if (!e.isTrusted) return;
+    release();
+    start = null;
+    if (e.touches.length !== 1 || !surface(e.target)) return;
+    var t = e.touches[0], target = e.target;
+    start = { x: t.clientX, y: t.clientY, at: Date.now() };
+    timer = setTimeout(function () { boost(target); }, 350);
+  }
+  function move(e) {
+    if (!start || held) return;
+    var t = e.touches[0];
+    if (Math.abs(t.clientX - start.x) > 12 || Math.abs(t.clientY - start.y) > 12) {
+      clearTimeout(timer);
+      start = null;
+    }
+  }
+  function up(e) {
+    if (!e.isTrusted) return;
+    if (release()) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); }
+    else if (start && !middle(start.x, start.y)) lock();
+    start = null;
+  }
+  // pointerup fires before touchend, so the lock has to be in place by then.
+  function pointerUp(e) {
+    if (!e.isTrusted || !start) return;
+    if (held || !middle(start.x, start.y)) lock();
+  }
+  var opts = { capture: true, passive: false };
+  window.addEventListener('touchstart', down, opts);
+  window.addEventListener('touchmove', move, opts);
+  window.addEventListener('touchend', up, opts);
+  window.addEventListener('touchcancel', function (e) { if (e.isTrusted) { release(); start = null; } }, opts);
+  window.addEventListener('pointerup', pointerUp, opts);
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopImmediatePropagation(); }, opts);
+})();
+""".trimIndent()
