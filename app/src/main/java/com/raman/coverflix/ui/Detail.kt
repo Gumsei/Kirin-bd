@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.raman.coverflix.data.AppData
+import com.raman.coverflix.data.ExternalApiPrefs
 import kotlinx.coroutines.flow.first
 import com.raman.coverflix.data.Addons
 import com.raman.coverflix.data.Episode
@@ -211,13 +212,42 @@ fun DetailScreen(
     fun open(url: String) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
+
+    fun externalApiId(): String? {
+        // TMDB catalogue entries use t.id; addon IDs may be provider-specific, so prefer their resolved IMDb ID.
+        val candidates = if (fromAddon) sequenceOf(imdb.orEmpty()) else sequenceOf(t.id, imdb.orEmpty())
+        return candidates.firstOrNull { it.matches(Regex("(?:[0-9]{1,12}|tt[0-9]{5,12})")) }
+    }
+
+    /** Opens the configured embedded player for a movie or one episode. Returns true when external mode handled the tap. */
+    fun openExternalMovie(): Boolean {
+        if (!ExternalApiPrefs.isEnabled(ctx)) return false
+        val id = externalApiId()
+        val url = id?.let { ExternalApiPrefs.movieUrl(ctx, it) }
+        if (url == null) Toast.makeText(ctx, "External API: check the movie URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
+        else ExternalPlayerActivity.open(ctx, url, t.name)
+        return true
+    }
+
+    fun openExternalEpisode(episode: Episode): Boolean {
+        if (!ExternalApiPrefs.isEnabled(ctx) || !isSeries) return false
+        if (episode.season < 1 || episode.number < 1) {
+            Toast.makeText(ctx, "This API does not support season 0 specials", Toast.LENGTH_LONG).show()
+            return true
+        }
+        val id = externalApiId()
+        val url = id?.let { ExternalApiPrefs.tvUrl(ctx, it, episode.season, episode.number) }
+        if (url == null) Toast.makeText(ctx, "External API: check the TV URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
+        else ExternalPlayerActivity.open(ctx, url, "${t.name} · S${episode.season}E${episode.number}")
+        return true
+    }
     // Cast names open their page in the app (TMDB / AniList); without a TMDB key a web search is all there is.
     fun person(ref: com.raman.coverflix.data.PersonRef) {
         if (ref.source != com.raman.coverflix.data.PersonRef.ANILIST && data.tmdbKey.isBlank()) open("https://www.google.com/search?q=" + Http.enc(ref.name))
         else onPerson(ref)
     }
     fun share() {
-        val text = listOf(t.name, t.year.takeIf { it.isNotBlank() }?.let { "($it)" }, "— found on KIRIN")
+        val text = listOf(t.name, t.year.takeIf { it.isNotBlank() }?.let { "($it)" }, "— found on Reikai")
             .filterNotNull().joinToString(" ")
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         runCatching { ctx.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -257,7 +287,8 @@ fun DetailScreen(
     val saved = data.isWatched(t)
     val routeActive = LocalRouteActive.current
         val entry = if (isAnime) data.trackFor(t) else null
-    val canWatchMovie = !isSeries && t.kind == Kind.MOVIE && imdb != null && canStream
+    val externalApiEnabled = ExternalApiPrefs.isEnabled(ctx)
+    val canWatchMovie = !isSeries && t.kind == Kind.MOVIE && (imdb != null || t.id.matches(Regex("[0-9]{1,12}"))) && (canStream || externalApiEnabled)
 
     /** Episode number that list sync may use: only plain season-1 numbering of an anime maps to AniList / MAL. */
     fun listEpisode(e: Episode) = if (isAnime && e.season == 1 && e.number > 0) e.number else 0
@@ -273,6 +304,20 @@ fun DetailScreen(
 
     /** The one Play button: needs an addon with streams; otherwise it says so instead of doing nothing. */
     fun play() {
+        if (externalApiEnabled) {
+            when (t.kind) {
+                Kind.MOVIE -> if (openExternalMovie()) return
+                Kind.SERIES -> {
+                    val firstEpisode = episodes.firstOrNull()
+                    if (firstEpisode != null && openExternalEpisode(firstEpisode)) return
+                    if (firstEpisode == null) {
+                        Toast.makeText(ctx, "Episode list is still loading", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                }
+                else -> Unit
+            }
+        }
         when {
             t.kind == Kind.FREE -> watchFree()
             useSeasons -> {
@@ -309,6 +354,7 @@ fun DetailScreen(
 
     val cta = if (progress != null) Cta("Resume", Ti.Play) {
         if (t.kind == Kind.FREE) onPlay(progress.url, progress.label, PlayCtx(t, progress.videoId, progress.label))
+        else if (externalApiEnabled && (t.kind == Kind.MOVIE || t.kind == Kind.SERIES)) play()
         else if (if (isAnime) !canAnimeStream else !canStream) noSources = true
         else streamReq = StreamReq(streamType, progress.videoId, progress.label, progress.episode, progress.title.takeIf { useSeasons })
     } else if (trackerNext != null) Cta("Continue · EP ${trackerNext.second.number}", Ti.Play) {
@@ -334,7 +380,9 @@ fun DetailScreen(
         isAnime || isSeries -> episodes.firstOrNull { it.videoId.isNotBlank() }?.let { StreamReq(streamType, it.videoId, t.name, listEpisode(it)) }
         else -> imdb?.let { StreamReq(streamType, it, t.name) }
     }
-    LaunchedEffect(ctaReq?.type, ctaReq?.id, ctaReq?.episode) { ctaReq?.let { data.prefetchFor(it, t) } }
+    LaunchedEffect(ctaReq?.type, ctaReq?.id, ctaReq?.episode, externalApiEnabled) {
+        if (!externalApiEnabled) ctaReq?.let { data.prefetchFor(it, t) }
+    }
 
     // Opened from a "Continue watching" card: start playing by itself once the episode to resume is known.
     val resumeReadyNow = progress != null || t.kind == Kind.FREE || trackerNext != null ||
@@ -545,7 +593,12 @@ fun DetailScreen(
                 if (progress != null && (t.kind == Kind.FREE || canWatchMovie)) {
                     BouncyButton(
                         "Play from start", Ti.Play,
-                        { downloading = false; if (t.kind == Kind.FREE) watchFree() else imdb?.let { streamReq = StreamReq(streamType, it, t.name) } },
+                        {
+                            downloading = false
+                            if (t.kind == Kind.FREE) watchFree()
+                            else if (externalApiEnabled && t.kind == Kind.MOVIE) openExternalMovie()
+                            else imdb?.let { streamReq = StreamReq(streamType, it, t.name) }
+                        },
                         Modifier.fillMaxWidth().padding(top = 10.dp), filled = false
                     )
                 }
@@ -606,26 +659,18 @@ fun DetailScreen(
                     }
                     var compact by remember { mutableStateOf(compactEpisodes(ctx)) }
                     FlixChip(if (compact) "List view" else "Compact view", compact, { compact = !compact; saveCompactEpisodes(ctx, compact) }, Modifier.padding(top = 10.dp))
-                    // Some series put hundreds or even thousands of episodes in one season (Doraemon has well over a thousand).
-                    // Drawing them all at once froze the app, so a long season is shown 50 episodes at a time.
-                    val pageSize = 50
-                    var epPage by remember(season, episodes.size) { mutableStateOf(0) }
-                    if (episodes.size > pageSize) LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items((episodes.size + pageSize - 1) / pageSize) { pg ->
-                            FlixChip("${pg * pageSize + 1}\u2013${minOf((pg + 1) * pageSize, episodes.size)}", pg == epPage, { epPage = pg })
-                        }
-                    }
-                    val shownEpisodes = if (episodes.size > pageSize) episodes.drop(epPage * pageSize).take(pageSize) else episodes
-                    if (compact) EpisodeGrid(shownEpisodes.map { it.number }) { n ->
+                    if (compact) EpisodeGrid(episodes.map { it.number }) { n ->
                         val e = episodes.firstOrNull { it.number == n } ?: return@EpisodeGrid
-                        if (if (isAnime) !canAnimeStream else !canStream) noSources = true
+                        if (openExternalEpisode(e)) Unit
+                        else if (if (isAnime) !canAnimeStream else !canStream) noSources = true
                         else if (e.videoId.isBlank()) Toast.makeText(ctx, "No IMDb id for this series", Toast.LENGTH_SHORT).show()
                         else streamReq = StreamReq(streamType, e.videoId, "${t.name} · S${e.season}E${e.number}", listEpisode(e))
                     }
                     else Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        shownEpisodes.forEach { e ->
+                        episodes.forEach { e ->
                             SeriesEpisodeRow(e, t.backdrop ?: t.poster) {
-                                if (if (isAnime) !canAnimeStream else !canStream) noSources = true
+                                if (openExternalEpisode(e)) Unit
+                                else if (if (isAnime) !canAnimeStream else !canStream) noSources = true
                                 else if (e.videoId.isBlank()) Toast.makeText(ctx, "No IMDb id for this series", Toast.LENGTH_SHORT).show()
                                 else streamReq = StreamReq(streamType, e.videoId, "${t.name} · S${e.season}E${e.number}", listEpisode(e))
                             }
