@@ -169,7 +169,9 @@ data class PlayCtx(
     /** Next-best streams, in order. If the current one can't start or keeps stalling, playback moves on to these. */
     val alternates: List<Stream> = emptyList(),
     /** Audio language code the viewer chose (see [StreamLang]); blank = any. */
-    val language: String = ""
+    val language: String = "",
+    /** The url is a website player page (External API), shown in a WebView instead of ExoPlayer. */
+    val embed: Boolean = false
 )
 
 /** Saved playback position ("Continue watching"). */
