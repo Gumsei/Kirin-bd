@@ -51,12 +51,18 @@ jobs:
                   new = new.replace('"reikai-manga-backup.json"', '"kirin-manga-backup.json"')
                   touch(p, new, old)
 
+          # 1b. the update pop-up (the rest of Update.kt names the real GitHub repo and stays as it is)
+          p = "app/src/main/java/com/raman/coverflix/ui/Update.kt"
+          old = open(p, encoding="utf-8", newline="").read()
+          new = old.replace('"Reikai ${', '"KIRIN ${').replace('"Reikai $remote"', '"KIRIN $remote"')
+          touch(p, new.replace("Allow Reikai to", "Allow KIRIN to"), old)
+
           # 2. translations are keyed by the English text, so keys and values change together
           d = "app/src/main/assets/i18n"
           for name in sorted(os.listdir(d)):
               p = os.path.join(d, name)
               old = open(p, encoding="utf-8", newline="").read()
-              touch(p, WORD.sub("KIRIN", old), old)
+              touch(p, re.sub(r"(?<![A-Za-z])Reikai(?![A-Za-z])", "KIRIN", old), old)
 
           # 3. the app's name under its icon
           p = "app/src/main/res/values/strings.xml"
