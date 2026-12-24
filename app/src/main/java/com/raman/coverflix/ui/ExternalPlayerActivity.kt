@@ -20,7 +20,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 
-/** Full-screen WebView host for external streaming URLs. */
 class ExternalPlayerActivity : Activity() {
 
     private lateinit var root: FrameLayout
@@ -29,7 +28,6 @@ class ExternalPlayerActivity : Activity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var closeButton: TextView? = null
-    private var previousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +37,8 @@ class ExternalPlayerActivity : Activity() {
             ?.takeIf { it.startsWith("https://", true) }
             ?: return finish()
 
-        previousOrientation = requestedOrientation
+        // Always start in portrait.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.BLACK
@@ -93,11 +92,13 @@ class ExternalPlayerActivity : Activity() {
                     customView = view
                     customViewCallback = callback
 
+                    // The player's expand button requests fullscreen.
+                    // Switch to landscape only when that happens.
+                    requestedOrientation =
+                        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
                     this@ExternalPlayerActivity.webView.visibility = View.GONE
                     closeButton?.visibility = View.GONE
-
-                    requestedOrientation =
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR
 
                     root.addView(
                         view,
@@ -122,7 +123,10 @@ class ExternalPlayerActivity : Activity() {
                     this@ExternalPlayerActivity.webView.visibility = View.VISIBLE
                     closeButton?.visibility = View.VISIBLE
 
-                    requestedOrientation = previousOrientation
+                    // Return to portrait after leaving fullscreen.
+                    requestedOrientation =
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
                     enterImmersive()
                 }
             }
@@ -184,7 +188,8 @@ class ExternalPlayerActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (customView != null) {
-            (webView.webChromeClient as? WebChromeClient)?.onHideCustomView()
+            (webView.webChromeClient as? WebChromeClient)
+                ?.onHideCustomView()
         } else if (webView.canGoBack()) {
             webView.goBack()
         } else {
