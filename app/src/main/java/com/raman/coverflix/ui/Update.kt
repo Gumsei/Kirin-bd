@@ -172,7 +172,7 @@ object UpdateChecker {
                     UpdateInfo(
                         versionName = remote,
                         tag = tag,
-                        title = json.optString("name").ifBlank { "Reikai $remote" },
+                        title = json.optString("name").ifBlank { "KIRIN $remote" },
                         notes = json.optString("body").trim(),
                         apkUrl = apkUrl,
                         apkSize = apkSize,
@@ -221,7 +221,7 @@ object UpdateInstaller {
         if (target.exists()) target.delete()
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val req = DownloadManager.Request(Uri.parse(url))
-            .setTitle("Reikai ${info.versionName}")
+            .setTitle("KIRIN ${info.versionName}")
             .setDescription("Downloading update")
             .setMimeType("application/vnd.android.package-archive")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -305,7 +305,7 @@ fun ReikaiUpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     fun startInstall(file: File) {
         if (!UpdateInstaller.canInstall(context)) {
             waitingForPermission = true
-            Toast.makeText(context, "Allow Reikai to install apps, then tap Install again", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Allow KIRIN to install apps, then tap Install again", Toast.LENGTH_LONG).show()
             UpdateInstaller.openInstallPermissionSettings(context)
         } else if (!UpdateInstaller.install(context, file)) {
             state = DownloadState.Error("Couldn't open the installer")
@@ -343,7 +343,7 @@ fun ReikaiUpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     val size = if (info.apkSize > 0) " (${formatSize(info.apkSize)})" else ""
     FlixDialog(
         ::close,
-        title = "Reikai ${info.versionName} is out",
+        title = "KIRIN ${info.versionName} is out",
         subtitle = "You have ${UpdateChecker.installedVersion(context)}. The update downloads$size and installs over this version, keeping your library.",
         actions = {
             DialogButton("Later", ::close)

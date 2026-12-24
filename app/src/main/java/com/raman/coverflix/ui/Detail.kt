@@ -250,7 +250,7 @@ fun DetailScreen(
         else onPerson(ref)
     }
     fun share() {
-        val text = listOf(t.name, t.year.takeIf { it.isNotBlank() }?.let { "($it)" }, "— found on Reikai")
+        val text = listOf(t.name, t.year.takeIf { it.isNotBlank() }?.let { "($it)" }, "— found on KIRIN")
             .filterNotNull().joinToString(" ")
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         runCatching { ctx.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

@@ -174,7 +174,7 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
     val ctx = LocalContext.current
     val anime = listOf(data.aniAccount, data.malAccount).count { it != null }
     val me = data.activeProfile
-    PageScaffold("Settings", "Make Reikai yours", onBack) {
+    PageScaffold("Settings", "Make KIRIN yours", onBack) {
         item {
             val cs = MaterialTheme.colorScheme
             var layoutDialog by remember { mutableStateOf(false) }
@@ -206,7 +206,7 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
                         value = null, onClick = onAppearance
                     ),
                     SettingItem(
-                        Ti.Language, "Language", "Choose the language Reikai is shown in",
+                        Ti.Language, "Language", "Choose the language KIRIN is shown in",
                         value = languageSummary()
                     ) { languageDialog = true }
                 ),
@@ -283,7 +283,7 @@ private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() ->
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
                         "About developer", "Developer card, UPI support and GitHub"
                     ) { onPage("developer") },
-                    SettingItem(Ti.InfoCircle, "About Reikai", "Version, updates and feedback") { onPage("about") }
+                    SettingItem(Ti.InfoCircle, "About KIRIN", "Version, updates and feedback") { onPage("about") }
                 ),
                 top = 24.dp, horizontal = 0.dp
             )
@@ -800,7 +800,7 @@ private fun StreamingPage(data: AppData, onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 SwitchRow(
                     "Use external API for movies and TV",
-                    "When enabled, Reikai opens the configured player inside the app instead of searching installed sources.",
+                    "When enabled, KIRIN opens the configured player inside the app instead of searching installed sources.",
                     externalEnabled
                 ) {
                     externalEnabled = it
@@ -897,7 +897,7 @@ private fun PlaybackSettings(data: AppData) {
     val cacheMb = remember(tick) { PlayerEngine.cacheBytes() / (1024 * 1024) }
     Column(Modifier.fillMaxWidth().flixCard().padding(horizontal = 16.dp, vertical = 10.dp)) {
         SwitchRow(
-            "Auto-resolve", "Press Play and Reikai searches every source at once, checks the best links and starts one. No list to scroll.",
+            "Auto-resolve", "Press Play and KIRIN searches every source at once, checks the best links and starts one. No list to scroll.",
             data.autoResolve
         ) { data.updateAutoResolve(it) }
         SwitchRow(
@@ -950,7 +950,7 @@ private fun NotificationsPage(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().flixCard().padding(16.dp)) {
                 Text("Notifications are blocked", fontWeight = FontWeight.Bold)
                 Text(
-                    "Android isn’t letting Reikai post alerts yet. Allow them to get new releases, trending titles and new episodes.",
+                    "Android isn’t letting KIRIN post alerts yet. Allow them to get new releases, trending titles and new episodes.",
                     Modifier.padding(top = 2.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
                 )
                 FlixChip("Allow notifications", true, {
@@ -1552,7 +1552,7 @@ private fun AccountCard(
             }
         } else {
             Text(
-                if (configured) "Sign in on $label’s own page with your $label account. Reikai never sees your password."
+                if (configured) "Sign in on $label’s own page with your $label account. KIRIN never sees your password."
                 else "Sign-in for $label isn’t set up in this build yet. The developer adds the app’s OAuth client ID when building (see the README).",
                 Modifier.padding(top = 12.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
             )
@@ -1624,7 +1624,7 @@ private fun DeveloperPage(onBack: () -> Unit) {
             runCatching { qrBitmap(upiPayString(DEVELOPER_UPI_ID, DEVELOPER_NAME)).asImageBitmap() }.getOrNull()
         }
     }
-    PageScaffold("About developer", "The person behind Reikai", onBack) {
+    PageScaffold("About developer", "The person behind KIRIN", onBack) {
         item {
             Column(
                 Modifier.fillMaxWidth().flixCard().padding(22.dp),
@@ -1692,7 +1692,7 @@ private fun AboutPage(onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var updateToShow by remember { mutableStateOf<UpdateInfo?>(null) }
-    PageScaffold("About", "Reikai", onBack) {
+    PageScaffold("About", "KIRIN", onBack) {
         item {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer)
@@ -1703,7 +1703,7 @@ private fun AboutPage(onBack: () -> Unit) {
                     androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.reikai_logo), null,
                     Modifier.size(88.dp)
                 )
-                Text("Reikai", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                Text("KIRIN", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
                 Text("Version $version", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 Text(
                     "Movies, series, anime and manga in one Material 3 Expressive app.",
@@ -1724,7 +1724,7 @@ private fun AboutPage(onBack: () -> Unit) {
                         runCatching {
                             ctx.startActivity(
                                 Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:$DEVELOPER_EMAIL"))
-                                    .putExtra(Intent.EXTRA_SUBJECT, "Reikai app feedback")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "KIRIN app feedback")
                             )
                         }
                     },
@@ -1763,7 +1763,7 @@ private fun AboutPage(onBack: () -> Unit) {
                     ) { openUrl(ctx, CommunityLinks.REDDIT) },
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
-                        "Reikai on GitHub", "Source code, releases and issues"
+                        "KIRIN on GitHub", "Source code, releases and issues"
                     ) { openUrl(ctx, CommunityLinks.GITHUB) }
                 ),
                 top = 12.dp, horizontal = 0.dp
@@ -1780,7 +1780,7 @@ private fun AboutPage(onBack: () -> Unit) {
         }
         item {
             InfoCard(
-                "This product uses the TMDB API but is not endorsed or certified by TMDB. Reikai does not host any media; " +
+                "This product uses the TMDB API but is not endorsed or certified by TMDB. KIRIN does not host any media; " +
                         "streams come from the addons you install."
             )
         }
@@ -2163,7 +2163,7 @@ private fun sendBugReport(ctx: android.content.Context) {
             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
     val i = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Reikai bug report ($v)")
+        putExtra(Intent.EXTRA_SUBJECT, "KIRIN bug report ($v)")
         putExtra(Intent.EXTRA_TEXT, body)
     }
     runCatching { ctx.startActivity(Intent.createChooser(i, "Send bug report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -2204,7 +2204,7 @@ private fun SecurityPage(data: AppData, onBack: () -> Unit) {
                     data.adultUnlocked
                 ) { on -> if (!on) data.updateAdultUnlocked(false) else dlg = "adult-age" }
             }
-            InfoCard("Your PIN is never stored, only a salted hash of it, and only on this device. If you forget it, the only reset is clearing Reikai's storage in Android Settings, which also removes all profiles.")
+            InfoCard("Your PIN is never stored, only a salted hash of it, and only on this device. If you forget it, the only reset is clearing KIRIN's storage in Android Settings, which also removes all profiles.")
         }
     }
     when (dlg) {
@@ -2238,12 +2238,12 @@ private fun PrivacyPage(onBack: () -> Unit) {
     PageScaffold("Privacy policy", "What stays on your device", onBack) {
         item {
             val sections = listOf(
-                "On your device" to "Your watchlist, watch history, continue watching, settings and profiles are stored on your device. Reikai needs no account of its own, and has no ads. It does not sell, rent or share your data.",
+                "On your device" to "Your watchlist, watch history, continue watching, settings and profiles are stored on your device. KIRIN needs no account of its own, and has no ads. It does not sell, rent or share your data.",
                 "Profile lock" to "A profile PIN is stored only as a salted hash on your device. It is never sent anywhere.",
                 "AniList & MyAnimeList (optional)" to "If you connect them, sign-in tokens are stored encrypted on your device and used only to sync your anime list with those services. Disconnect any time in Settings › Anime accounts.",
-                "Third-party services" to "Reikai reads public movie and anime information from TMDB and AniList. Streams come from addons and sources you install yourself, and they connect to their own websites; their privacy policies apply to them.",
+                "Third-party services" to "KIRIN reads public movie and anime information from TMDB and AniList. Streams come from addons and sources you install yourself, and they connect to their own websites; their privacy policies apply to them.",
                 "Bug reports" to "A report contains what you write plus the app version and device model. You choose which app sends it.",
-                "Deleting your data" to "Clear storage for Reikai in Android Settings, or use Settings › Data & storage to clear history and continue watching."
+                "Deleting your data" to "Clear storage for KIRIN in Android Settings, or use Settings › Data & storage to clear history and continue watching."
             )
             sections.forEach { (h, t) ->
                 Column(Modifier.padding(bottom = 18.dp)) {
