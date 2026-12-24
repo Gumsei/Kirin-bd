@@ -225,7 +225,7 @@ fun DetailScreen(
         val id = externalApiId()
         val url = id?.let { ExternalApiPrefs.movieUrl(ctx, it) }
         if (url == null) Toast.makeText(ctx, "External API: check the movie URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
-        else ExternalPlayerActivity.open(ctx, url, t.name)
+        else onPlay(url, t.name, PlayCtx(t, id.orEmpty(), t.name, source = "Website", embed = true))
         return true
     }
 
@@ -238,7 +238,10 @@ fun DetailScreen(
         val id = externalApiId()
         val url = id?.let { ExternalApiPrefs.tvUrl(ctx, it, episode.season, episode.number) }
         if (url == null) Toast.makeText(ctx, "External API: check the TV URL template and TMDB/IMDb ID", Toast.LENGTH_LONG).show()
-        else ExternalPlayerActivity.open(ctx, url, "${t.name} · S${episode.season}E${episode.number}")
+        else onPlay(url, t.name, PlayCtx(
+            t, episode.videoId, "${t.name} · S${episode.season}E${episode.number}",
+            streamType = "series", source = "Website", embed = true
+        ))
         return true
     }
     // Cast names open their page in the app (TMDB / AniList); without a TMDB key a web search is all there is.
