@@ -163,6 +163,7 @@ fun ProfileScreen(
             p.startsWith("nuvio:") -> NuvioRepoPage(data, p.removePrefix("nuvio:").toIntOrNull() ?: -1, back)
             p.startsWith("ani:") -> AniRepoPage(data, p.removePrefix("ani:").toIntOrNull() ?: -1, back)
             p == "developer" -> DeveloperPage(back)
+            p == "m3u" -> M3uPage(back)
             else -> AboutPage(back)
         }
     }
