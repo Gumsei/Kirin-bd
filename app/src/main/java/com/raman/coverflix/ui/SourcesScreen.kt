@@ -58,6 +58,7 @@ import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvType
 import com.raman.coverflix.cs.CsHost
 import com.raman.coverflix.cs.CsResolver
+import com.raman.coverflix.cs.RequestTrail
 import com.raman.coverflix.data.Kind
 import com.raman.coverflix.data.PlayCtx
 import com.raman.coverflix.data.Stream
@@ -218,6 +219,7 @@ private fun ProviderHome(api: MainAPI, onGo: (SourceScreen) -> Unit) {
         if (loaded) return@LaunchedEffect
         rows.clear()
         error = null
+        RequestTrail.clear()
         loadingRows = true
         if (api.hasMainPage) {
             for (data in api.mainPage) {
@@ -302,7 +304,8 @@ private fun ProviderHome(api: MainAPI, onGo: (SourceScreen) -> Unit) {
                 Column {
                     Note(
                         "This source’s home page didn’t load. " +
-                            (error ?: if (api.hasMainPage) "It returned nothing." else "It doesn’t have one, so search it instead.")
+                            (error ?: if (api.hasMainPage) "It returned nothing." else "It doesn’t have one, so search it instead.") +
+                            "\n\nRequests:\n" + RequestTrail.text().ifBlank { "none recorded" }
                     )
                     FlixChip("Retry", false, { loaded = false; attempt++ }, Modifier.padding(horizontal = 24.dp))
                 }
