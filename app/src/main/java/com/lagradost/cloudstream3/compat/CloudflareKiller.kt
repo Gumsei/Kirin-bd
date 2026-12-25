@@ -201,14 +201,6 @@ object CfWebViewSolver {
     private const val INTERACTED_TIMEOUT_SECONDS = 90L
 
     fun solve(url: String): Result? {
-        // OWNER-DISABLED 2026-10-03: visible solver off (owner request). Every
-        // caller already handles null as "no clearance" (native replies
-        // success(null), Dart marks the host failed and falls back, plugins
-        // use their own fallback), so challenged hosts simply fail instead of
-        // opening the overlay. To re-enable, delete this return.
-        android.util.Log.i("CfSolver", "solve() disabled, host=${runCatching { android.net.Uri.parse(url).host }.getOrNull()}")
-        return null
-        // (original body below, kept for a one-undo revert)
         // One solve per host at a time: concurrent triggers (prefetch + play,
         // two mirrors at once) used to stack a "Verifying…" screen per caller,
         // each eating all touches — it read as a frozen app. The second caller
