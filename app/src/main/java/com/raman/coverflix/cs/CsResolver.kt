@@ -179,7 +179,7 @@ object CsResolver {
         return null
     }
 
-    private suspend fun links(api: MainAPI, data: String, label: String): List<Stream> {
+    internal suspend fun links(api: MainAPI, data: String, label: String): List<Stream> {
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleFile>())
         withTimeoutOrNull(LINKS_MS) {
