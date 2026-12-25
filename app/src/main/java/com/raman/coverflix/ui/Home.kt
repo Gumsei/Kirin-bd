@@ -352,6 +352,7 @@ fun FlixTopBar(
     actions: @Composable () -> Unit = {}
 ) {
     // 0 → 1 once, when the bar first appears; drives the entrance of the bar, the logo and the buttons.
+    val openSources = LocalOpenSources.current
     val enter = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) { enter.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
     val actionsPop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
@@ -376,7 +377,7 @@ fun FlixTopBar(
             else {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.reikai_logo), null,
-                    Modifier.size(34.dp).graphicsLayer {
+                    Modifier.size(34.dp).clip(CircleShape).clickable(onClickLabel = "Sources") { openSources() }.graphicsLayer {
                         val s = 0.7f + 0.3f * enter.value
                         scaleX = s; scaleY = s; rotationZ = (1f - enter.value) * -12f
                     }

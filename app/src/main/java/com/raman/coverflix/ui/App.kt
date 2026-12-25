@@ -125,6 +125,7 @@ sealed interface Route {
     data class Manga(val screen: MangaRoute) : Route
     data class Schedule(val unused: Boolean = true) : Route
     data class Person(val ref: PersonRef) : Route
+    data class Sources(val screen: SourceScreen) : Route
 }
 
 /** False while a screen is covered by another one (or a tab is hidden): autoplaying carousels and trailers pause. */
@@ -255,7 +256,9 @@ fun CoverFlixApp() {
             keyboard?.hide()
             focusManager.clearFocus()
         }
-        stack.add(NavEntry(r, tab))
+        // A title found by browsing a source opens that source's page, also from "continue watching" and the library.
+        val route = if (r is Route.Detail && r.title.src.startsWith(CS_SRC)) Route.Sources(SourceScreen.Item(r.title)) else r
+        stack.add(NavEntry(route, tab))
     }
     fun pop() { stack.lastOrNull { !it.closing }?.closing = true }
     fun goProfile(page: String) { stack.clear(); openProfilePage(page); tab = 3; watch?.mode = WatchMode.MINI }
@@ -353,6 +356,7 @@ fun CoverFlixApp() {
 
     CompositionLocalProvider(
         LocalHaze provides haze, LocalHapticFeedback provides rememberFlixHapticFeedback(),
+        LocalOpenSources provides { push(Route.Sources(SourceScreen.Providers)) },
         LocalMiniInset provides 0.dp,
         // TV: every plain clickable shows the white focus ring instead of a ripple nobody can see from the couch.
         LocalIndication provides (if (tv) FocusRing else LocalIndication.current)
@@ -399,6 +403,12 @@ fun CoverFlixApp() {
                                 onSources = { goProfile("sources") },
                                 onPerson = { push(Route.Person(it)) }
                             )
+                            is Route.Sources -> TabTheme(e.tab) {
+                                SourcesScreen(
+                                    r.screen, onGo = { push(Route.Sources(it)) }, onBack = { pop() },
+                                    onPlay = { url, name, pc -> play(url, name, pc) }
+                                )
+                            }
                             is Route.Person -> TabTheme(e.tab) { PersonScreen(r.ref, data, onBack = { pop() }, onOpen = open) }
                             is Route.Collection -> TabTheme(e.tab) { CollectionScreen(r.c, data, onBack = { pop() }, onOpen = open) }
                             is Route.Manga -> TabTheme(2) {
