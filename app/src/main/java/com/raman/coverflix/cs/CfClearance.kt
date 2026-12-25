@@ -70,3 +70,35 @@ object CfClearance {
         }
     }
 }
+
+/** What the last few plugin requests got back, shown when a source's home page comes up empty. */
+object RequestTrail {
+    private val lines = java.util.Collections.synchronizedList(ArrayList<String>())
+
+    fun clear() = lines.clear()
+
+    fun text(): String = synchronized(lines) { lines.joinToString("\n") }
+
+    private fun add(line: String) = synchronized(lines) {
+        lines.add(line)
+        if (lines.size > 6) lines.removeAt(0)
+    }
+
+    val interceptor: Interceptor = Interceptor { chain ->
+        val url = chain.request().url
+        // No query string: it can carry keys.
+        val where = url.host + url.encodedPath.take(40)
+        val response = try {
+            chain.proceed(chain.request())
+        } catch (e: java.io.IOException) {
+            add("FAILED $where: ${e.message.orEmpty().take(80)}")
+            throw e
+        }
+        val type = response.header("Content-Type").orEmpty().substringBefore(';')
+        val body = if (type.contains("html") || type.contains("json") || type.contains("text"))
+            runCatching { response.peekBody(200_000L).string() }.getOrDefault("") else ""
+        val title = Regex("<title[^>]*>([^<]*)", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.trim()?.take(60)
+        add("${response.code} $where ($type, ${body.length} chars)" + (title?.let { " \"$it\"" } ?: ""))
+        response
+    }
+}

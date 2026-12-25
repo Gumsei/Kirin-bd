@@ -40,6 +40,7 @@ class CsHost private constructor(private val app: Context) {
         runCatching {
             com.lagradost.cloudstream3.app.baseClient = pristineClient.newBuilder()
                 .cookieJar(WebkitCookieJar())
+                .addInterceptor(RequestTrail.interceptor)
                 .addNetworkInterceptor(CfClearance.interceptor)
                 .build()
         }.onFailure { Log.w(TAG, "couldn't install the shared client", it) }
