@@ -1,6 +1,7 @@
 package com.raman.coverflix.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -33,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,17 +81,60 @@ sealed interface SourceScreen {
 /** Opens the source browser; the logo in the top bar calls it. */
 val LocalOpenSources = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** Runs a plugin call off the main thread. Null when it fails or takes too long: plugins break often. */
-private suspend fun <T> plugin(ms: Long = 25_000L, block: suspend () -> T?): T? = withTimeoutOrNull(ms) {
-    withContext(Dispatchers.IO) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
+/** Runs a plugin call off the main thread. Null when it fails or takes too long; [onError] says why. */
+private suspend fun <T> plugin(ms: Long = 25_000L, onError: (String) -> Unit = {}, block: suspend () -> T?): T? {
+    val result = withTimeoutOrNull(ms) {
+        withContext(Dispatchers.IO) {
+            try {
+                Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Result.failure<T?>(e)
+            }
         }
     }
+    if (result == null) onError("It took too long to answer.")
+    else result.exceptionOrNull()?.let { onError("${it.javaClass.simpleName}: ${it.message.orEmpty().take(300)}") }
+    return result?.getOrNull()
+}
+
+/** A list from a source that keeps growing: [fetch] gets a page and says whether there is another. */
+private class Feed(
+    val name: String, first: List<Title>, hasNext: Boolean,
+    private val fetch: suspend (Int) -> Pair<List<Title>, Boolean>?
+) {
+    val items = mutableStateListOf<Title>().apply { addAll(first) }
+    var loading by mutableStateOf(false)
+    var stalled by mutableStateOf(false)
+    var end by mutableStateOf(!hasNext)
+    private var page = 1
+
+    suspend fun more() {
+        if (loading || end) return
+        loading = true
+        stalled = false
+        // "finally": a row scrolled off screen cancels its request, which must not leave it stuck on loading.
+        try {
+            val next = fetch(page + 1)
+            if (next == null) {
+                stalled = true
+                return
+            }
+            page++
+            val fresh = next.first.filter { n -> items.none { it.id == n.id } }
+            items.addAll(fresh)
+            if (fresh.isEmpty() || !next.second) end = true
+        } finally {
+            loading = false
+        }
+    }
+}
+
+/** Asks [feed] for more whenever [nearEnd] is true. */
+@Composable
+private fun KeepLoading(feed: Feed, nearEnd: () -> Boolean) {
+    LaunchedEffect(feed) { snapshotFlow { nearEnd() to feed.items.size }.collect { if (it.first) feed.more() } }
 }
 
 private fun toTitle(api: MainAPI, r: SearchResponse): Title {
@@ -157,21 +205,34 @@ private fun ProviderHome(api: MainAPI, onGo: (SourceScreen) -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Title>?>(null) }
+    var results by remember { mutableStateOf<Feed?>(null) }
     var searching by remember { mutableStateOf(false) }
-    val rows = remember { mutableStateListOf<Pair<String, List<Title>>>() }
+    var expanded by remember { mutableStateOf<Feed?>(null) }
+    val rows = remember { mutableStateListOf<Feed>() }
     var loadingRows by remember { mutableStateOf(true) }
     var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
 
-    LaunchedEffect(api.name) {
+    LaunchedEffect(api.name, attempt) {
         if (loaded) return@LaunchedEffect
         rows.clear()
+        error = null
+        loadingRows = true
         if (api.hasMainPage) {
-            for (page in api.mainPage) {
-                val res = plugin { api.getMainPage(1, MainPageRequest(page.name, page.data, page.horizontalImages)) }
-                res?.items?.forEach { section ->
+            for (data in api.mainPage) {
+                suspend fun page(n: Int) = plugin(onError = { error = it }) {
+                    api.getMainPage(n, MainPageRequest(data.name, data.data, data.horizontalImages))
+                }
+                val res = page(1) ?: continue
+                res.items.forEach { section ->
                     val titles = section.list.map { toTitle(api, it) }.distinctBy { it.id }
-                    if (titles.isNotEmpty()) rows.add(section.name to titles)
+                    if (titles.isNotEmpty()) rows.add(Feed(section.name, titles, res.hasNext) { n ->
+                        page(n)?.let { next ->
+                            val same = next.items.firstOrNull { it.name == section.name } ?: next.items.singleOrNull()
+                            same?.list.orEmpty().map { toTitle(api, it) }.distinctBy { it.id } to next.hasNext
+                        }
+                    })
                 }
             }
         }
@@ -188,9 +249,16 @@ private fun ProviderHome(api: MainAPI, onGo: (SourceScreen) -> Unit) {
         }
         searching = true
         scope.launch {
-            // Plugins implement only one of these three.
-            val found = plugin { api.search(q) } ?: plugin { api.search(q, 1)?.items } ?: plugin { api.quickSearch(q) }
-            results = found.orEmpty().map { toTitle(api, it) }.distinctBy { it.id }
+            var why: String? = null
+            suspend fun page(n: Int) = plugin { api.search(q, n) }
+                ?.let { r -> r.items.map { toTitle(api, it) }.distinctBy { it.id } to r.hasNext }
+            // Plugins implement only one of the search calls.
+            val paged = page(1)?.takeIf { it.first.isNotEmpty() }
+            val plain = if (paged != null) null else
+                plugin(onError = { why = it }) { api.search(q) } ?: plugin { api.quickSearch(q) }
+            results = if (paged != null) Feed("", paged.first, paged.second) { page(it) }
+            else Feed("", plain.orEmpty().map { toTitle(api, it) }.distinctBy { it.id }, false) { null }
+            if (results?.items?.isEmpty() == true) error = why
             searching = false
         }
     }
@@ -203,27 +271,61 @@ private fun ProviderHome(api: MainAPI, onGo: (SourceScreen) -> Unit) {
         keyboardActions = KeyboardActions(onSearch = { search() })
     )
     val found = results
+    val open = expanded
+    BackHandler(enabled = open != null) { expanded = null }
     when {
         searching -> Loading()
-        found != null && found.isEmpty() -> Note("No results from this source.")
-        found != null -> LazyVerticalGrid(
-            columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 150.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(found, key = { it.id }) { t -> PosterCard(t, onClick = { onGo(SourceScreen.Item(t)) }, width = 112.dp) }
+        found != null && found.items.isEmpty() -> Note("No results from this source." + error?.let { "\n\n$it" }.orEmpty())
+        found != null -> FeedGrid(found, onGo)
+        open != null -> {
+            FlixChip("✕  ${open.name}", true, { expanded = null }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            FeedGrid(open, onGo)
         }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 150.dp)) {
-            items(rows) { (name, titles) ->
+            items(rows) { feed ->
+                val state = rememberLazyListState()
+                KeepLoading(feed) { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 4 }
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Text(name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(titles, key = { it.id }) { t -> PosterCard(t, onClick = { onGo(SourceScreen.Item(t)) }, width = 112.dp) }
+                    Text(
+                        "${feed.name}  →",
+                        Modifier.fillMaxWidth().clickable { expanded = feed }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+                    )
+                    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(feed.items, key = { it.id }) { t -> PosterCard(t, onClick = { onGo(SourceScreen.Item(t)) }, width = 112.dp) }
+                        if (feed.loading) item { Loading(Modifier.width(80.dp).padding(top = 60.dp)) }
                     }
                 }
             }
             if (loadingRows) item { Loading() }
-            else if (rows.isEmpty()) item { Note("This source has no home page right now. Try searching it.") }
+            else if (rows.isEmpty()) item {
+                Column {
+                    Note(
+                        "This source’s home page didn’t load. " +
+                            (error ?: if (api.hasMainPage) "It returned nothing." else "It doesn’t have one, so search it instead.")
+                    )
+                    FlixChip("Retry", false, { loaded = false; attempt++ }, Modifier.padding(horizontal = 24.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Endless poster grid for one [Feed]. */
+@Composable
+private fun FeedGrid(feed: Feed, onGo: (SourceScreen) -> Unit) {
+    val state = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    KeepLoading(feed) { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 9 }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(112.dp), state = state, modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 150.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(feed.items, key = { it.id }) { t -> PosterCard(t, onClick = { onGo(SourceScreen.Item(t)) }, width = 112.dp) }
+        if (feed.loading) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
+        else if (feed.stalled) item(span = { GridItemSpan(maxLineSpan) }) {
+            FlixChip("Retry", false, { scope.launch { feed.more() } })
         }
     }
 }
