@@ -43,15 +43,16 @@ val CoverFlixShapes = Shapes(
 @Composable
 fun CoverFlixTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    remember { FlixUiPrefs.init(context) }
+    remember { FlixUiPrefs.init(context); KirinMode.init(context) }
 
     val mode = flixThemeMode()
 
     val useWallpaper = FlixUiPrefs.dynamicColor && DynamicColorAvailable
     val seed = FlixUiPrefs.seed
     val configuration = LocalConfiguration.current
-    val colorScheme = remember(mode, useWallpaper, seed, configuration) {
-        (if (useWallpaper) wallpaperColorScheme(context, mode) else null) ?: seedColorScheme(seed, mode)
+    val kirin = KirinMode.on
+    val colorScheme = remember(mode, useWallpaper, seed, configuration, kirin) {
+        if (kirin) ottColorScheme(KirinBlue, mode) else (if (useWallpaper) wallpaperColorScheme(context, mode) else null) ?: seedColorScheme(seed, mode)
     }
 
     val font = FlixUiPrefs.appFont
@@ -139,7 +140,7 @@ val brandThemeActive: Boolean get() = FlixUiPrefs.seed.copy(alpha = 1f) == Defau
 fun TabTheme(tab: Int, content: @Composable () -> Unit) {
     if (!brandThemeActive) { content(); return }
     val mode = flixThemeMode()
-    val scheme = remember(tab, mode) { ottColorScheme(TabAccents[tab.coerceIn(0, TabAccents.lastIndex)], mode) }
+    val scheme = remember(tab, mode, KirinMode.on) { ottColorScheme(TabAccents[tab.coerceIn(0, TabAccents.lastIndex)], mode) }
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground) { content() }
     }

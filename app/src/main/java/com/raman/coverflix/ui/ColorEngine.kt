@@ -15,16 +15,18 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Brand colours taken from the Reikai icon: brush-stroke red, ink black and paper white. */
-val ReikaiRed = Color(0xFFF4161A)
+private val BrandRed = Color(0xFFF4161A)
+/** The accent: red, or blue while the hidden Kirin theme is on. */
+val ReikaiRed: Color get() = if (KirinMode.on) KirinBlue else BrandRed
 val ReikaiWhite = Color(0xFFF7F6F4)
-val MoviesRed = ReikaiRed
-val AnimeYellow = ReikaiRed
-val LiveCyan = ReikaiRed
+val MoviesRed: Color get() = ReikaiRed
+val AnimeYellow: Color get() = ReikaiRed
+val LiveCyan: Color get() = ReikaiRed
 val ProfileWhite = ReikaiWhite
 /** Every tab, Profile and Settings included, uses the icon's red. */
-val TabAccents = listOf(ReikaiRed, ReikaiRed, ReikaiRed, ReikaiRed)
+val TabAccents: List<Color> get() = List(4) { ReikaiRed }
 
-val DefaultSeedColor = MoviesRed
+val DefaultSeedColor = BrandRed
 
 object BrandDark {
     val background = Color(0xFF101116)
@@ -47,7 +49,7 @@ fun Color.hueDegrees(): Float = toHsl().h
 class ThemePreset(val id: String, val label: String, val seed: Color)
 
 val ThemePresets: List<ThemePreset> = listOf(
-    ThemePreset("reikai", "KIRIN", ReikaiRed),
+    ThemePreset("reikai", "KIRIN", BrandRed),
     ThemePreset("mono", "Mono", Color(0xFFF2F2F3)),
     ThemePreset("violet", "Violet", Color(0xFFA78BFA)),
     ThemePreset("indigo", "Indigo", Color(0xFF818CF8)),
@@ -234,7 +236,7 @@ fun ottColorScheme(accent: Color, mode: ThemeMode): ColorScheme {
     ).withLadder(if (mode == ThemeMode.AMOLED) NeutralAmoled else NeutralDark)
 }
 
-private fun brandColorScheme(mode: ThemeMode): ColorScheme = ottColorScheme(MoviesRed, mode)
+private fun brandColorScheme(mode: ThemeMode): ColorScheme = ottColorScheme(BrandRed, mode)
 
 fun seedColorScheme(seed: Color, mode: ThemeMode): ColorScheme {
     if (seed.copy(alpha = 1f) == DefaultSeedColor) return brandColorScheme(mode)

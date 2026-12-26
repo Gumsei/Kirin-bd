@@ -76,7 +76,10 @@ fun LanguageDialog(onDismiss: () -> Unit) {
 fun SettingsFooter(modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().alpha(0.55f).padding(top = 28.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.ic_mascot), null, Modifier.size(88.dp), contentScale = ContentScale.Fit)
+        Image(
+            painterResource(R.drawable.ic_mascot), null, Modifier.size(88.dp).kirinHold(),
+            contentScale = ContentScale.Fit, colorFilter = KirinMode.artFilter
+        )
         Text(
             "KIRIN · made for late-night watching", Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp),
             color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center

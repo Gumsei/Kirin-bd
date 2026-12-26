@@ -1712,7 +1712,7 @@ private fun AboutPage(onBack: () -> Unit) {
             ) {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.reikai_logo), null,
-                    Modifier.size(88.dp)
+                    colorFilter = KirinMode.artFilter, modifier = Modifier.size(88.dp)
                 )
                 Text("KIRIN", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
                 Text("Version $version", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)

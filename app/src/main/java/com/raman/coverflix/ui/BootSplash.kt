@@ -55,7 +55,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val BootRed = Color(0xFFF4161A)
+private val BootRed: Color get() = ReikaiRed
 
 private val BootBlue = Color(0xFF8FD8FF)
 

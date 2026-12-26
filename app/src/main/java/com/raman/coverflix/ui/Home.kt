@@ -377,7 +377,7 @@ fun FlixTopBar(
             else {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.reikai_logo), null,
-                    Modifier.size(34.dp).clip(CircleShape).clickable(onClickLabel = "Sources") { openSources() }.graphicsLayer {
+                    colorFilter = KirinMode.artFilter, modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClickLabel = "Sources") { openSources() }.graphicsLayer {
                         val s = 0.7f + 0.3f * enter.value
                         scaleX = s; scaleY = s; rotationZ = (1f - enter.value) * -12f
                     }
