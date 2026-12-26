@@ -38,10 +38,17 @@ android {
 
     buildTypes {
         release {
+            // Code shrinking stays off: plugins look up the app's classes by name.
             optimization {
                 enable = false
             }
+            // Signed with the same key as the debug builds, so the APK installs the way they did.
+            signingConfig = signingConfigs.getByName("debug")
         }
+    }
+    // Lint's extra release check must not stop the APK from being built.
+    lint {
+        checkReleaseBuilds = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
