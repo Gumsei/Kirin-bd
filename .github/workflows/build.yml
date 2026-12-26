@@ -24,10 +24,10 @@ jobs:
       - name: Build the app
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace
 
       - name: Save the APK
         uses: actions/upload-artifact@v4
         with:
-          name: Reikai-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: KIRIN-apk
+          path: app/build/outputs/apk/release/*.apk
