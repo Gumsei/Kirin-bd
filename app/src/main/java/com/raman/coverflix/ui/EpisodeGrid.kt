@@ -2,6 +2,11 @@
 
 package com.raman.coverflix.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.lazy.LazyRow
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,11 +49,18 @@ fun EpisodeGrid(
     modifier: Modifier = Modifier.padding(top = 14.dp), onPick: (Int) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    // More than 100 boxes are split into ranges, opening on the one with the episode being watched.
+    val blocks = remember(numbers) { numbers.chunked(100) }
+    var block by remember(numbers) { mutableStateOf(blocks.indexOfFirst { current in it }.coerceAtLeast(0)) }
+    Column(modifier.fillMaxWidth()) {
+    if (blocks.size > 1) LazyRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(blocks.size) { i -> FlixChip("${blocks[i].first()} – ${blocks[i].last()}", i == block, { block = i }) }
+    }
     FlowRow(
-        modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        numbers.forEach { n ->
+        blocks.getOrNull(block).orEmpty().forEach { n ->
             val now = n == current
             Box(
                 Modifier.size(box).clip(RoundedCornerShape(14.dp))
@@ -62,6 +74,7 @@ fun EpisodeGrid(
                 )
             }
         }
+    }
     }
 }
 

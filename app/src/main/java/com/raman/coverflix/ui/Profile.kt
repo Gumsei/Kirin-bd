@@ -129,6 +129,9 @@ fun ProfileScreen(
     // Tabs stay composed while hidden, so only react to Back while this tab is the visible one.
     BackHandler(enabled = page != null && LocalRouteActive.current) { ProfileNav.page = parentOf(page) }
     val listState = rememberLazyListState() // hoisted so the profile keeps its scroll position while Settings is open
+    // Settings keeps its place while one of its pages is open, and starts at the top when opened afresh.
+    val settingsState = rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(page) { if (page == null) settingsState.scrollToItem(0) }
     AnimatedContent(
         targetState = page,
         transitionSpec = {
@@ -146,7 +149,7 @@ fun ProfileScreen(
         val back = { ProfileNav.page = parentOf(p) }
         when {
             p == null -> ProfileHome(data, onOpen, onSwitchProfile, listState = listState) { ProfileNav.page = it }
-            p == "settings" -> SettingsPage(data, onAppearance, back) { ProfileNav.page = it }
+            p == "settings" -> SettingsPage(data, onAppearance, back, settingsState) { ProfileNav.page = it }
             p == "accounts" -> AccountsPage(data, back)
             p == "sources" -> SourcesPage(data, back) { ProfileNav.page = it }
             p == "streaming" -> StreamingPage(data, back)
@@ -171,11 +174,14 @@ fun ProfileScreen(
 
 /** The Settings page: grouped by what you use it for. Heavier groups open their own page. */
 @Composable
-private fun SettingsPage(data: AppData, onAppearance: () -> Unit, onBack: (() -> Unit)?, onPage: (String) -> Unit) {
+private fun SettingsPage(
+    data: AppData, onAppearance: () -> Unit, onBack: (() -> Unit)?,
+    listState: androidx.compose.foundation.lazy.LazyListState, onPage: (String) -> Unit
+) {
     val ctx = LocalContext.current
     val anime = listOf(data.aniAccount, data.malAccount).count { it != null }
     val me = data.activeProfile
-    PageScaffold("Settings", "Make KIRIN yours", onBack) {
+    PageScaffold("Settings", "Make KIRIN yours", onBack, listState) {
         item {
             val cs = MaterialTheme.colorScheme
             var layoutDialog by remember { mutableStateOf(false) }
@@ -527,7 +533,10 @@ private fun ProfileHome(
 }
 
 @Composable
-internal fun PageScaffold(title: String, subtitle: String, onBack: (() -> Unit)?, content: LazyListScope.() -> Unit) {
+internal fun PageScaffold(
+    title: String, subtitle: String, onBack: (() -> Unit)?,
+    state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit
+) {
     val cs = MaterialTheme.colorScheme
     // TV: settings read as a centred column (like Google TV's), not rows stretched edge to edge of the screen.
     val tv = FlixLayout.isTv
@@ -535,6 +544,7 @@ internal fun PageScaffold(title: String, subtitle: String, onBack: (() -> Unit)?
     val side = if (tv) ((screenW - 80 - 760) / 2).coerceAtLeast(40).dp else 20.dp
     LazyColumn(
         Modifier.fillMaxSize().blurSource(LocalHaze.current).statusBarsPadding(),
+        state = state,
         contentPadding = PaddingValues(start = side, end = side, top = if (tv) 28.dp else 12.dp, bottom = if (tv) 48.dp else 140.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -662,15 +662,23 @@ fun DetailScreen(
                     }
                     var compact by remember { mutableStateOf(compactEpisodes(ctx)) }
                     FlixChip(if (compact) "List view" else "Compact view", compact, { compact = !compact; saveCompactEpisodes(ctx, compact) }, Modifier.padding(top = 10.dp))
-                    if (compact) EpisodeGrid(episodes.map { it.number }) { n ->
-                        val e = episodes.firstOrNull { it.number == n } ?: return@EpisodeGrid
+                    // Long series are shown 50 at a time: building hundreds of rows at once makes the page stutter.
+                    val blocks = remember(episodes) { episodes.chunked(50) }
+                    var block by remember(t.key, season) { mutableStateOf(0) }
+                    val current = block.coerceIn(0, (blocks.size - 1).coerceAtLeast(0))
+                    val shown = blocks.getOrNull(current).orEmpty()
+                    if (blocks.size > 1) LazyRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(blocks.size) { i -> FlixChip("${blocks[i].first().number} – ${blocks[i].last().number}", i == current, { block = i }) }
+                    }
+                    if (compact) EpisodeGrid(shown.map { it.number }) { n ->
+                        val e = shown.firstOrNull { it.number == n } ?: return@EpisodeGrid
                         if (openExternalEpisode(e)) Unit
                         else if (if (isAnime) !canAnimeStream else !canStream) noSources = true
                         else if (e.videoId.isBlank()) Toast.makeText(ctx, "No IMDb id for this series", Toast.LENGTH_SHORT).show()
                         else streamReq = StreamReq(streamType, e.videoId, "${t.name} · S${e.season}E${e.number}", listEpisode(e))
                     }
                     else Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        episodes.forEach { e ->
+                        shown.forEach { e ->
                             SeriesEpisodeRow(e, t.backdrop ?: t.poster) {
                                 if (openExternalEpisode(e)) Unit
                                 else if (if (isAnime) !canAnimeStream else !canStream) noSources = true
