@@ -59,7 +59,12 @@ class MainActivity : ComponentActivity() {
         )
         handleAuth(intent)
         handleOpen(intent)
-        setContent { CoverFlixTheme { CoverFlixApp() } }
+        setContent {
+            CoverFlixTheme {
+                CoverFlixApp()
+                com.raman.coverflix.ui.KirinStrikeOverlay()
+            }
+        }
     }
 
     // The app is dark only: bar icons stay white after rotation, full screen, picture-in-picture or a dialog.
