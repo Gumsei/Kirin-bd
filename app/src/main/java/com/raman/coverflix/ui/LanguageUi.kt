@@ -40,7 +40,7 @@ import com.raman.coverflix.R
 /** Where the Settings footer sends people. */
 object CommunityLinks {
     const val GITHUB = "https://github.com/${UpdateConfig.OWNER}/${UpdateConfig.REPO}"
-    const val REDDIT = "https://www.reddit.com/r/ReikaiApp"
+    const val TELEGRAM = "https://t.me/kirin_chat_T"
 }
 
 /** What the Language row in Settings shows on its right. */
@@ -71,7 +71,7 @@ fun LanguageDialog(onDismiss: () -> Unit) {
     }
 }
 
-/** Bottom of Settings: the mascot, a line about the app, and round links to the GitHub repo and the subreddit. */
+/** Bottom of Settings: the mascot, a line about the app, and round links to the GitHub repo and the Telegram channel. */
 @Composable
 fun SettingsFooter(modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
@@ -86,7 +86,7 @@ fun SettingsFooter(modifier: Modifier = Modifier) {
         )
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FooterLink(R.drawable.ic_brand_github, "GitHub", CommunityLinks.GITHUB)
-            FooterLink(R.drawable.ic_brand_reddit, "Reddit", CommunityLinks.REDDIT)
+            FooterLink(R.drawable.ic_brand_telegram, "Telegram", CommunityLinks.TELEGRAM)
         }
     }
 }

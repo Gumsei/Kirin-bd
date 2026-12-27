@@ -54,8 +54,8 @@ import org.json.JSONObject
 
 /** The GitHub repository releases are published to. Change these if the repo moves. */
 object UpdateConfig {
-    const val OWNER = "raman-codes-6368"
-    const val REPO = "Reikai"
+    const val OWNER = "Gumsei"
+    const val REPO = "Kirin-bd"
     const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases/latest"
     const val LATEST_API = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
     const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L

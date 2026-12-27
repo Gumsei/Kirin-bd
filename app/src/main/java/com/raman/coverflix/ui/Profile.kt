@@ -288,7 +288,7 @@ private fun SettingsPage(
                     },
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
-                        "About developer", "Developer card, UPI support and GitHub"
+                        "About developer", "Developer card and GitHub"
                     ) { onPage("developer") },
                     SettingItem(Ti.InfoCircle, "About KIRIN", "Version, updates and feedback") { onPage("about") }
                 ),
@@ -1604,37 +1604,15 @@ private fun DataPage(data: AppData, onBack: () -> Unit) {
     }
 }
 
-private const val DEVELOPER_NAME = "Raman Singh"
-private const val DEVELOPER_UPI_ID = "raman6369@fam"
-private const val DEVELOPER_GITHUB = "https://github.com/raman-codes-6368"
-private const val DEVELOPER_IMAGE_URL = "https://github.com/raman-codes-6368.png"
-private const val DEVELOPER_EMAIL = "880ramansingh@gmail.com"
-
-private fun upiPayString(upiId: String, name: String): String =
-    "upi://pay?pa=$upiId&pn=${java.net.URLEncoder.encode(name, "UTF-8")}&cu=INR"
-
-private fun qrBitmap(content: String, sizePx: Int = 512): android.graphics.Bitmap {
-    val hints = mapOf(
-        com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H,
-        com.google.zxing.EncodeHintType.MARGIN to 0
-    )
-    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(content, com.google.zxing.BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.RGB_565)
-    for (x in 0 until sizePx) for (y in 0 until sizePx)
-        bmp.setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-    return bmp
-}
+private const val DEVELOPER_NAME = "Gum Sei"
+private const val DEVELOPER_GITHUB = "https://github.com/Gumsei"
+private const val DEVELOPER_IMAGE_URL = "https://github.com/Gumsei.png"
+private const val DEVELOPER_EMAIL = "walkersleeps916@gmail.com"
 
 @Composable
 private fun DeveloperPage(onBack: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
-    var qr by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(Unit) {
-        qr = kotlinx.coroutines.withContext<androidx.compose.ui.graphics.ImageBitmap?>(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { qrBitmap(upiPayString(DEVELOPER_UPI_ID, DEVELOPER_NAME)).asImageBitmap() }.getOrNull()
-        }
-    }
     PageScaffold("About developer", "The person behind KIRIN", onBack) {
         item {
             Column(
@@ -1653,30 +1631,14 @@ private fun DeveloperPage(onBack: () -> Unit) {
                         Text("Independent Developer", color = cs.mutedText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Box(
-                    Modifier.padding(top = 20.dp).size(200.dp).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(18.dp),
-                    Alignment.Center
-                ) {
-                    val bmp = qr
-                    if (bmp != null) androidx.compose.foundation.Image(bmp, "UPI QR code", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                }
                 Text(
-                    "SUPPORT VIA UPI", Modifier.padding(top = 14.dp), color = cs.primary,
-                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp
+                    "Gum Sei is a Chad", Modifier.padding(top = 20.dp), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.primary
                 )
-                Row(
-                    Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(cs.surfaceContainerHigh)
-                        .clickable {
-                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", DEVELOPER_UPI_ID))
-                            Toast.makeText(ctx, "UPI ID copied: $DEVELOPER_UPI_ID", Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(DEVELOPER_UPI_ID, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Icon(androidx.compose.ui.res.painterResource(com.raman.coverflix.R.drawable.ic_copy_custom), "Copy UPI ID", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
-                }
+                Text(
+                    "Based on Reikai by Raman Singh", Modifier.padding(top = 10.dp), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall, color = cs.mutedText
+                )
             }
         }
         item {
@@ -1685,7 +1647,7 @@ private fun DeveloperPage(onBack: () -> Unit) {
                 listOf(
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
-                        "GitHub profile", "raman-codes-6368"
+                        "GitHub profile", "Gumsei"
                     ) { openUrl(ctx, DEVELOPER_GITHUB) }
                 ),
                 top = 12.dp, horizontal = 0.dp
@@ -1769,9 +1731,9 @@ private fun AboutPage(onBack: () -> Unit) {
                 "Community",
                 listOf(
                     SettingItem(
-                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_reddit),
-                        "Join our subreddit", "Official community on Reddit · r/ReikaiApp"
-                    ) { openUrl(ctx, CommunityLinks.REDDIT) },
+                        androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_brand_telegram),
+                        "Join our Telegram channel", "Official community on Telegram · t.me/kirin_chat_T"
+                    ) { openUrl(ctx, CommunityLinks.TELEGRAM) },
                     SettingItem(
                         androidx.compose.ui.graphics.vector.ImageVector.vectorResource(com.raman.coverflix.R.drawable.ic_github),
                         "KIRIN on GitHub", "Source code, releases and issues"
@@ -2169,11 +2131,12 @@ fun WhoIsWatching(data: AppData, onDone: () -> Unit) {
 /** Emails/shares a bug report prefilled with app and device details (no account or server involved). */
 private fun sendBugReport(ctx: android.content.Context) {
     val v = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
-    val body = "What happened:\n\n\nWhat I expected:\n\n\n---\nCoverFlix $v\n" +
+    val body = "What happened:\n\n\nWhat I expected:\n\n\n---\nKIRIN $v\n" +
             "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
     val i = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(DEVELOPER_EMAIL))
         putExtra(Intent.EXTRA_SUBJECT, "KIRIN bug report ($v)")
         putExtra(Intent.EXTRA_TEXT, body)
     }
