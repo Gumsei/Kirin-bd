@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Telegram paper plane, solid. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M21.8,3.6 L2.6,11 C1.7,11.35 1.75,12.6 2.65,12.9 L7.4,14.45 L9.2,20 C9.45,20.75 10.4,20.95 10.95,20.4 L13.5,17.85 L18.2,21.3 C18.9,21.8 19.9,21.45 20.1,20.6 L23.2,5 C23.4,4.05 22.7,3.25 21.8,3.6 Z M9.6,14.2 L17.9,8.6 C18.2,8.4 18.5,8.8 18.25,9.05 L11.6,15.4 L11.2,18 Z" />
+</vector>
