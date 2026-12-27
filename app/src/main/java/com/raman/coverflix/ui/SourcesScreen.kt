@@ -83,7 +83,7 @@ sealed interface SourceScreen {
 val LocalOpenSources = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Runs a plugin call off the main thread. Null when it fails or takes too long; [onError] says why. */
-private suspend fun <T> plugin(ms: Long = 25_000L, onError: (String) -> Unit = {}, block: suspend () -> T?): T? {
+private suspend fun <T> plugin(ms: Long = 60_000L, onError: (String) -> Unit = {}, block: suspend () -> T?): T? {
     val result = withTimeoutOrNull(ms) {
         withContext(Dispatchers.IO) {
             try {
@@ -389,7 +389,7 @@ private fun ItemPage(api: MainAPI, title: Title, onPlay: (String, String, PlayCt
         if (fetching != null) return
         fetching = ep
         scope.launch {
-            val links = plugin(30_000L) { CsResolver.links(api, ep.data, ep.dub) }.orEmpty()
+            val links = plugin(60_000L) { CsResolver.links(api, ep.data, ep.dub) }.orEmpty()
                 .distinctBy { it.url }.sortedByDescending { it.quality }
             fetching = null
             if (links.isEmpty()) Toast.makeText(context, "No playable links from ${api.name}", Toast.LENGTH_SHORT).show()
