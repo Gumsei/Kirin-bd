@@ -1,8 +1,6 @@
 package com.raman.coverflix.cs
 
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Response
 
 /**
@@ -102,47 +100,5 @@ object RequestTrail {
         val title = Regex("<title[^>]*>([^<]*)", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.trim()?.take(60)
         add("${response.code} $where ($type, ${body.length} chars)" + (title?.let { " \"$it\"" } ?: ""))
         response
-    }
-}
-
-/** For plugins that have no Cloudflare handling of their own here (some rely on screens only CloudStream has):
- *  a blocked page is loaded in the in-app browser, and the plugin gets what the browser got. */
-object BrowserFallback {
-    private val failedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
-
-    private fun blocked(response: okhttp3.Response): Boolean {
-        if (response.code != 403 && response.code != 503) return false
-        if (response.header("cf-mitigated") == "challenge") return true
-        val body = runCatching { response.peekBody(100_000L).string() }.getOrDefault("")
-        return body.contains("Just a moment") || body.contains("_cf_chl_opt")
-    }
-
-    val interceptor: Interceptor = Interceptor { chain ->
-        val request = chain.request()
-        val response = chain.proceed(request)
-        val host = request.url.host
-        // Never during a source search: that would put a check screen over the app for every blocked source.
-        if (!blocked(response) || CfClearance.searchDepth.get() > 0 || (failedUntil[host] ?: 0L) > System.currentTimeMillis()) {
-            return@Interceptor response
-        }
-        // One check screen at a time.
-        val solved = synchronized(this) {
-            com.lagradost.cloudstream3.network.CfWebViewSolver.solve(request.url.toString())
-        }
-        if (solved == null) {
-            RequestTrail.add("Browser check not passed for $host")
-            failedUntil[host] = System.currentTimeMillis() + 60_000L
-            return@Interceptor response
-        }
-        response.close()
-        if (request.method != "GET") {
-            // Only a page can be taken from the browser; anything else is sent again with the fresh pass.
-            return@Interceptor chain.proceed(request.newBuilder().header("User-Agent", solved.userAgent).build())
-        }
-        RequestTrail.add("Loaded $host in the browser, ${solved.page.length} chars")
-        val type = if (solved.page.trimStart().startsWith("<")) "text/html; charset=utf-8" else "application/json; charset=utf-8"
-        response.newBuilder().code(200).message("OK").removeHeader("Content-Encoding").removeHeader("Content-Length")
-            .header("Content-Type", type)
-            .body(solved.page.toResponseBody(type.toMediaType())).build()
     }
 }
