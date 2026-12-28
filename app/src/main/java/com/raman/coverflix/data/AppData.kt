@@ -68,7 +68,7 @@ private const val AUTO_MAX_PROBES = 12
 /** A shared stream search (CloudStream included) is stopped after this long, keeping whatever it found. */
 private const val SEARCH_HARD_MS = 45_000L
 /** The details page waits this long before searching, so flicking through titles doesn't fire a search for each. */
-private const val DETAIL_PREFETCH_DELAY_MS = 700L
+private const val DETAIL_PREFETCH_DELAY_MS = 300L
 /** Next episode on the same source: give that source this long to answer before falling back to the normal picker. */
 private const val SAME_SOURCE_WAIT_MS = 12_000L
 /** An episode counts as watched at this fraction of its length… */
@@ -734,6 +734,61 @@ class AppData(private val prefs: Prefs) {
         detailWarm = appScope.launch {
             delay(DETAIL_PREFETCH_DELAY_MS)
             warmStreams(type, id, title, episode)
+            if (autoResolve) preResolve(type, id, title, episode)
+        }
+    }
+
+    /** A link that already answered a test request while the details page was open. */
+    class ReadyPick(val stream: Stream, val at: Long) {
+        @Volatile var subtitles: List<SubtitleTrack> = emptyList()
+    }
+
+    private val readyPicks = ConcurrentHashMap<String, ReadyPick>()
+
+    fun readyPick(type: String, id: String, episode: Int): ReadyPick? =
+        readyPicks[streamKey(type, id, episode)]?.takeIf {
+            System.currentTimeMillis() - it.at < STREAM_TTL_MS && !SourceHealth.isBad(it.stream.url)
+        }
+
+    /**
+     * Tests links while the search is still running and keeps the first one that works, so Play can start at once.
+     * For the first 6 seconds links known to be under 720p are passed over.
+     */
+    private suspend fun preResolve(type: String, id: String, title: Title?, episode: Int) {
+        if (!canStream || id.isBlank() || readyPick(type, id, episode) != null) return
+        val key = streamKey(type, id, episode)
+        readyPicks.remove(key)
+        val opts = rankOpts
+        val tried = HashSet<String>()
+        val start = SystemClock.elapsedRealtime()
+        var latest: List<Stream> = emptyList()
+        coroutineScope {
+            val subs = async { runCatching { subtitlesFor(type, id) }.getOrDefault(emptyList()) }
+            fun test(low: Boolean) {
+                for (s in latest) {
+                    if (readyPicks.containsKey(key) || tried.size >= AUTO_MAX_PROBES) return
+                    if (s.external || s.torrent || s.url in tried || SourceHealth.isBad(s.url) || StreamRank.isCam(s)) continue
+                    // Unless the viewer capped quality below 720p themselves.
+                    if (!low && s.quality in 1..719 && (opts.maxQuality == 0 || opts.maxQuality >= 720)) continue
+                    tried += s.url
+                    launch {
+                        if (StreamProbe.ok(s)) readyPicks.putIfAbsent(key, ReadyPick(s, System.currentTimeMillis()))
+                    }
+                }
+            }
+            streamsFlow(type, id, title, episode).collect {
+                latest = it
+                test(SystemClock.elapsedRealtime() - start > 6_000)
+            }
+            test(true)
+            val found = subs.await()
+            // Probes may still be running; give the winner its subtitles once it is in.
+            var waited = 0
+            while (!readyPicks.containsKey(key) && waited < 7_000) {
+                delay(200)
+                waited += 200
+            }
+            readyPicks[key]?.subtitles = found
         }
     }
 
@@ -862,7 +917,9 @@ class AppData(private val prefs: Prefs) {
         lang: StreamLang = StreamLang.ANY, titleName: String? = null, anime: Boolean = false
     ): List<Stream> {
         val o = rankOpts
-        val list = streamCache[streamKey(type, id, episode)]?.list ?: return emptyList()
+        // A search that is still running has not been cached yet: take what it has so far.
+        val key = streamKey(type, id, episode)
+        val list = streamCache[key]?.list ?: liveSearches[key]?.state?.value?.list ?: return emptyList()
         return list.filter {
             it.url != picked.url && !it.external && !SourceHealth.isBad(it.url) &&
                 (o.allowTorrent || !it.torrent) && !StreamRank.isCam(it) && lang.matches(it, titleName, anime || type == "anime")
