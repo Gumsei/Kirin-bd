@@ -8,8 +8,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.lagradost.cloudstream3.CloudStreamApp
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Request
 import okhttp3.Response
 import java.util.concurrent.CompletableFuture
@@ -82,8 +80,6 @@ class CloudflareKiller : Interceptor {
         // cookie across a cross-domain redirect.
         val finalUrl = response.request.url
         val finalHost = finalUrl.host
-        // The page as the in-app browser loaded it, in case the site keeps rejecting the plain request.
-        var page: String? = null
         synchronized(locks.getOrPut(finalHost) { Any() }) {
             if (!cookieByHost.containsKey(finalHost)) {
                 // Negative cache: a host whose solve just failed isn't retried
@@ -92,13 +88,11 @@ class CloudflareKiller : Interceptor {
                 if (until != null && System.currentTimeMillis() < until) return response
                 val solved = CfWebViewSolver.solve(finalUrl.toString())
                 if (solved == null) {
-                    com.raman.coverflix.cs.RequestTrail.add("Check not passed for $finalHost")
-                    failedUntil[finalHost] = System.currentTimeMillis() + 60 * 1000L
+                    failedUntil[finalHost] = System.currentTimeMillis() + 30 * 60 * 1000L
                     return response // give back the (unconsumed) challenge
                 }
                 failedUntil.remove(finalHost) // solved → clear any backoff
                 cookieByHost[finalHost] = solved.cookie
-                page = solved.page
                 com.raman.coverflix.cs.CfClearance.userAgent = solved.userAgent
             }
         }
@@ -107,22 +101,14 @@ class CloudflareKiller : Interceptor {
         val retried = request.newBuilder()
             .url(finalUrl)
             .apply {
-                if (!cookie.isNullOrBlank()) {
+                if (cookie != null) {
                     val existing = request.header("Cookie")
                     header("Cookie", if (existing.isNullOrBlank()) cookie else "$existing; $cookie")
                 }
                 com.raman.coverflix.cs.CfClearance.userAgent?.let { header("User-Agent", it) }
             }
             .build()
-        val second = chain.proceed(retried)
-        val loaded = page
-        if (loaded == null || request.method != "GET" || !isCloudflareChallenge(second)) return second
-        // Cloudflare accepts the browser but not this request: hand the plugin the browser's copy.
-        second.close()
-        val type = if (loaded.trimStart().startsWith("<")) "text/html; charset=utf-8" else "application/json; charset=utf-8"
-        com.raman.coverflix.cs.RequestTrail.add("Using the browser's page, ${loaded.length} chars")
-        return Response.Builder().request(retried).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
-            .header("Content-Type", type).body(loaded.toResponseBody(type.toMediaType())).build()
+        return chain.proceed(retried)
     }
 
     /** Attach the harvested clearance cookie (+ the solving UA it's bound to) for
@@ -175,16 +161,7 @@ class CloudflareKiller : Interceptor {
  * cookie. WebView work runs on the main thread; the (background) caller blocks
  * on a latch with a timeout. */
 object CfWebViewSolver {
-    data class Result(val cookie: String, val userAgent: String, val page: String)
-
-    /** The loaded page's source, or null while it is blank, still loading or still a challenge. */
-    private const val PAGE_JS =
-        "(function(){try{" +
-            "if(location.protocol.indexOf('http')!==0||document.readyState!=='complete')return null;" +
-            "if(window._cf_chl_opt||/just a moment/i.test(document.title)" +
-            "||document.querySelector('#challenge-form,#challenge-stage'))return null;" +
-            "return document.contentType==='text/html'?document.documentElement.outerHTML:document.body.innerText" +
-        "}catch(e){return null}})()"
+    data class Result(val cookie: String, val userAgent: String)
 
     /** How long to let a self-clearing challenge finish before we start asking
      *  the page whether it actually wants a person. Long enough that a plain JS
@@ -224,13 +201,23 @@ object CfWebViewSolver {
     private const val INTERACTED_TIMEOUT_SECONDS = 90L
 
     fun solve(url: String): Result? {
+        // OWNER-DISABLED 2026-10-03: visible solver off (owner request). Every
+        // caller already handles null as "no clearance" (native replies
+        // success(null), Dart marks the host failed and falls back, plugins
+        // use their own fallback), so challenged hosts simply fail instead of
+        // opening the overlay. To re-enable, delete this return.
+        android.util.Log.i("CfSolver", "solve() disabled, host=${runCatching { android.net.Uri.parse(url).host }.getOrNull()}")
+        return null
+        // (original body below, kept for a one-undo revert)
         // One solve per host at a time: concurrent triggers (prefetch + play,
         // two mirrors at once) used to stack a "Verifying…" screen per caller,
         // each eating all touches — it read as a frozen app. The second caller
         // now waits for the first solve's result (bounded below) and shares it;
         // clearance cookies are per-host, so the shared result is the right one.
+        val host = runCatching { android.net.Uri.parse(url).host }.getOrNull()
+            ?: return solveNow(url)
         val mine = CompletableFuture<Result?>()
-        val ongoing = inFlight.putIfAbsent(url, mine)
+        val ongoing = inFlight.putIfAbsent(host, mine)
         if (ongoing != null) {
             return try {
                 ongoing.get(SOLVE_TIMEOUT_SECONDS + 5, TimeUnit.SECONDS)
@@ -243,7 +230,7 @@ object CfWebViewSolver {
             mine.complete(result)
             result
         } finally {
-            inFlight.remove(url, mine)
+            inFlight.remove(host, mine)
         }
     }
 
@@ -278,17 +265,19 @@ object CfWebViewSolver {
         val bannerRef = AtomicReference<android.view.View?>()
 
         fun captureIfReady() {
-            val wv = webViewRef.get() ?: return
-            wv.evaluateJavascript(PAGE_JS) { raw ->
-                val page = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
-                if (!page.isNullOrBlank() && ref.get() == null) {
-                    CookieManager.getInstance().flush()
-                    val cookie = CookieManager.getInstance().getCookie(wv.url ?: url).orEmpty()
-                    val ua = wv.settings.userAgentString.orEmpty()
-                    // Publish the solving UA so plain requests carrying cf_clearance present the matching one.
-                    if (ua.isNotEmpty()) com.raman.coverflix.cs.CfClearance.userAgent = ua
-                    if (ref.compareAndSet(null, Result(cookie, ua, page))) latch.countDown()
-                }
+            CookieManager.getInstance().flush()
+            val wv = webViewRef.get()
+            val curUrl = wv?.url ?: url
+            val cookieCur = CookieManager.getInstance().getCookie(curUrl)
+            val cookieOrig = CookieManager.getInstance().getCookie(url)
+            val cookie = listOfNotNull(cookieCur, cookieOrig)
+                .firstOrNull { it.contains("cf_clearance") }
+            if (cookie != null) {
+                val ua = wv?.settings?.userAgentString ?: ""
+                // Publish the solving UA so plain (interceptor-less) NiceHttp
+                // requests carrying cf_clearance present the matching UA.
+                if (ua.isNotEmpty()) com.raman.coverflix.cs.CfClearance.userAgent = ua
+                if (ref.compareAndSet(null, Result(cookie, ua))) latch.countDown()
             }
         }
 
