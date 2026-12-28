@@ -131,6 +131,12 @@ private fun StreamsFullScreen(
     var autoState by remember(req) { mutableStateOf(AppData.AutoState()) }
 
     LaunchedEffect(req) {
+        // Already tested while the details page was open: play it without searching or waiting.
+        val ready = if (auto) data.readyPick(req.type, req.id, req.episode) else null
+        if (ready != null && lang.matches(ready.stream, title.name, title.kind == Kind.ANIME || req.type == "anime")) {
+            onPick(ready.stream, ready.subtitles)
+            return@LaunchedEffect
+        }
         val subsJob = launch { subs = runCatching { data.subtitlesFor(req.type, req.id) }.getOrDefault(emptyList()) }
         if (auto) {
             val pick = data.resolveBest(
