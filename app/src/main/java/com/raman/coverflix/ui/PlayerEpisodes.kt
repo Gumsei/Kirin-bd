@@ -85,6 +85,7 @@ private val NoEpisodes = PlayerEpisodes(emptyList(), 0, emptyList(), emptyList()
 internal fun rememberPlayerEpisodes(ctx: PlayCtx?, data: AppData): PlayerEpisodes {
     if (ctx == null || (ctx.streamType != "series" && ctx.streamType != "anime")) return NoEpisodes
     val t = ctx.title
+    if (t.src.startsWith(CS_SRC)) return sourceEpisodes(ctx)
     val prefix = ctx.label.substringBefore(" · ")
     val seasonal = t.kind == Kind.ANIME && (t.src == AniList.SRC || t.malId.isNotBlank())
     return key(t.key) {

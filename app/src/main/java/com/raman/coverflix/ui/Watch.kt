@@ -503,7 +503,7 @@ private fun WatchPage(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The website has its own source, audio, subtitle and speed controls inside the player.
     val embed = c?.embed == true
-    val canSwitch = !embed && c != null && c.streamType.isNotBlank()
+    val canSwitch = !embed && c != null && c.streamType.isNotBlank() && !c.title.src.startsWith(CS_SRC)
     val canDownload = !embed && c != null && session.nowUrl.startsWith("http") && !session.nowUrl.startsWith("http://127.0.0.1")
     val ask: (String) -> Unit = { name -> if (session.player != null) session.panelRequest = name }
     val play: (PlayerEpisode) -> Unit = { e ->

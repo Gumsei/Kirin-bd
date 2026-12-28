@@ -262,7 +262,9 @@ internal fun PlayerScreen(session: WatchSession, data: AppData, onBack: () -> Un
         val req = ep.request
         val c = cur.ctx
         val showTitle = req.title ?: c?.title
-        if (c == null || showTitle == null || c.source.isBlank() || c.streamType.isBlank()) { openPicker(req); return@playEpisode }
+        if (c == null || showTitle == null || c.source.isBlank() || c.streamType.isBlank() ||
+            c.title.src.startsWith(CS_SRC)
+        ) { openPicker(req); return@playEpisode }
         if (sameSourceJob?.isActive == true) return@playEpisode
         val source = c.source
         val wasTorrent = cur.url.startsWith("magnet:", true)
@@ -294,7 +296,8 @@ internal fun PlayerScreen(session: WatchSession, data: AppData, onBack: () -> Un
     /** Search the next episode's sources while this one plays, so moving on is instant. */
     val warmEpisode: (PlayerEpisode) -> Unit = { ep ->
         val showTitle = ep.request.title ?: cur.ctx?.title
-        data.warmStreams(ep.request.type, ep.request.id, showTitle, ep.request.episode)
+        // A source's own episode id means nothing to the other sources.
+        if (showTitle?.src?.startsWith(CS_SRC) != true) data.warmStreams(ep.request.type, ep.request.id, showTitle, ep.request.episode)
     }
     // The watch page asked for another episode.
     LaunchedEffect(session.episodeRequest) {
@@ -308,7 +311,20 @@ internal fun PlayerScreen(session: WatchSession, data: AppData, onBack: () -> Un
     }
     pending?.let { req ->
         val showTitle = req.title ?: cur.ctx?.title ?: return@let
-        StreamPickerSheet(data, req, showTitle, onClose = { pending = null }, auto = data.autoResolve,
+        if (showTitle.src.startsWith(CS_SRC)) SourceEpisodeSwitch(req, showTitle, onClose = { pending = null }) { links ->
+            pending = null
+            val st = links.first()
+            queue.clear()
+            queue.addAll(links.drop(1))
+            cur = Playing(
+                st.url,
+                PlayCtx(
+                    showTitle, req.id, req.label, st.headers, req.episode, st.subtitles, st.fileIdx,
+                    streamType = req.type, source = st.addon, alternates = links.drop(1)
+                )
+            )
+        }
+        else StreamPickerSheet(data, req, showTitle, onClose = { pending = null }, auto = data.autoResolve,
             preset = cur.ctx?.let { StreamLang.of(it.language) }) { st, extraSubs, lang ->
             pending = null
             if (st.external) {
@@ -362,7 +378,7 @@ private fun TorrentGate(
         ExoPlayback(url, title, ctx, data, onBack, onSwitch, onFailover, episodes, onEpisode, startAt, session, onWarmEpisode)
         return
     }
-    val canSwitch = ctx != null && ctx.streamType.isNotBlank()
+    val canSwitch = ctx != null && ctx.streamType.isNotBlank() && !ctx.title.src.startsWith(CS_SRC)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PlayerLoading(
             ctx, title,
@@ -782,7 +798,7 @@ private fun ExoPlayback(
     val about = rememberPlayerAbout(ctx, data)
     SideEffect { session.about = about }
     val canDownload = ctx != null && url.startsWith("http") && !url.startsWith("http://127.0.0.1")
-    val canSwitch = ctx != null && ctx.streamType.isNotBlank()
+    val canSwitch = ctx != null && ctx.streamType.isNotBlank() && !ctx.title.src.startsWith(CS_SRC)
 
     fun showHud(h: Hud) { hud = h; hudStamp++ }
     fun seekToMs(ms: Long) {

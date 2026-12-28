@@ -333,13 +333,25 @@ private fun FeedGrid(feed: Feed, onGo: (SourceScreen) -> Unit) {
     }
 }
 
-private class Ep(val label: String, val name: String, val data: String, val dub: String)
+private class Ep(
+    val label: String, val name: String, val data: String, val dub: String,
+    val season: Int = 0, val number: Int = 0, val still: String? = null
+)
+
+/** Episode lists of sources already opened, so the player needn't ask for them again. Keyed by the show's page url. */
+private val showCache = java.util.concurrent.ConcurrentHashMap<String, List<Ep>>()
+
+private suspend fun sourceFor(context: android.content.Context, title: Title): MainAPI? {
+    val host = CsHost.get(context)
+    plugin(60_000L) { host.ensureLoaded() }
+    return host.apis().firstOrNull { it.name == title.src.removePrefix(CS_SRC) }
+}
 
 private fun episodesOf(lr: LoadResponse): List<Ep> {
     fun ep(e: com.lagradost.cloudstream3.Episode, index: Int, dub: String): Ep {
         val number = e.episode ?: (index + 1)
         val code = e.season?.let { "S${it}E$number" } ?: "E$number"
-        return Ep(code, e.name.orEmpty(), e.data, dub)
+        return Ep(code, e.name.orEmpty(), e.data, dub, e.season ?: 0, number, e.posterUrl)
     }
     return when (lr) {
         is MovieLoadResponse -> listOf(Ep("", "Play", lr.dataUrl, ""))
@@ -376,10 +388,13 @@ private fun ItemPage(api: MainAPI, title: Title, onPlay: (String, String, PlayCt
         val lr = response ?: return
         val label = listOf(lr.name, ep.label).filter { it.isNotBlank() }.joinToString(" · ")
         val shown = title.copy(name = lr.name, poster = lr.posterUrl ?: title.poster, overview = lr.plot.orEmpty())
+        if (ep.label.isNotBlank()) showCache[title.id] = episodesOf(lr)
         onPlay(
             stream.url, label,
             PlayCtx(
                 shown, ep.data, label, stream.headers, subtitles = stream.subtitles, fileIdx = stream.fileIdx,
+                // A series gets the player's episode list, next button and autoplay.
+                streamType = if (ep.label.isNotBlank()) "series" else "",
                 source = stream.addon, alternates = all.filter { it.url != stream.url }
             )
         )
@@ -457,4 +472,59 @@ private fun ItemPage(api: MainAPI, title: Title, onPlay: (String, String, PlayCt
             confirmButton = { TextButton(onClick = { choices = null }) { Text("Cancel") } }
         )
     }
+}
+
+/** The player's episode list for a show opened from a source. */
+@Composable
+internal fun sourceEpisodes(ctx: PlayCtx): PlayerEpisodes {
+    val context = LocalContext.current
+    val t = ctx.title
+    val prefix = ctx.label.substringBefore(" · ")
+    var all by remember(t.id) { mutableStateOf(showCache[t.id]) }
+    var picked by remember(t.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(t.id) {
+        if (all != null) return@LaunchedEffect
+        // Resumed after a restart: ask the source for the list again.
+        val api = sourceFor(context, t)
+        val loaded = api?.let { plugin { it.load(t.id) } }
+        all = loaded?.let { episodesOf(it) }.orEmpty()
+        if (loaded != null) showCache[t.id] = all.orEmpty()
+    }
+    val everything = all.orEmpty()
+    // Stay with subbed or dubbed, whichever is playing.
+    val dub = everything.firstOrNull { it.data == ctx.videoId }?.dub ?: everything.firstOrNull()?.dub
+    val list = everything.filter { it.dub == dub }.sortedWith(compareBy<Ep>({ it.season }, { it.number }))
+    val seasons = list.map { it.season }.distinct()
+    val selected = picked ?: list.firstOrNull { it.data == ctx.videoId }?.season ?: seasons.firstOrNull() ?: 0
+    fun item(e: Ep) = PlayerEpisode(
+        e.name.ifBlank { "Episode ${e.number}" }, e.still,
+        if (seasons.size > 1) "S${e.season} · E${e.number}" else "E${e.number}",
+        StreamReq("series", e.data, "$prefix · ${e.label}", 0, t), e.number
+    )
+    return PlayerEpisodes(
+        if (seasons.size > 1) seasons.map { EpisodeTab(it, "Season $it") } else emptyList(),
+        selected, list.filter { it.season == selected }.map(::item), list.map(::item), all == null
+    ) { picked = it }
+}
+
+/** Another episode was picked in the player: get its links from the same source and play the best one. */
+@Composable
+internal fun SourceEpisodeSwitch(req: StreamReq, title: Title, onClose: () -> Unit, onReady: (List<Stream>) -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(req) {
+        val api = sourceFor(context, title)
+        val dub = showCache[title.id]?.firstOrNull { it.data == req.id }?.dub.orEmpty()
+        val links = api?.let { plugin(180_000L) { CsResolver.links(it, req.id, dub) } }.orEmpty()
+            .distinctBy { it.url }.sortedByDescending { it.quality }
+        if (links.isEmpty()) {
+            Toast.makeText(context, "No playable links for this episode", Toast.LENGTH_SHORT).show()
+            onClose()
+        } else onReady(links)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(req.label) },
+        text = { Text("Finding links…") },
+        confirmButton = { TextButton(onClick = onClose) { Text("Cancel") } }
+    )
 }
