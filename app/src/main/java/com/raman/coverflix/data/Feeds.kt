@@ -40,12 +40,12 @@ object Feeds {
 
     fun language(k: String, l: Lang) = MediaCollection(
         "lang:${l.code}", l.name, l.blurb, listOf(
-            CollectionTab("Movies", discover(k, "movie", "&sort_by=popularity.desc&with_original_language=${l.code}&vote_count.gte=15", Kind.MOVIE)),
-            CollectionTab("Series", discover(k, "tv", "&sort_by=popularity.desc&with_original_language=${l.code}&vote_count.gte=5", Kind.SERIES)),
-            CollectionTab("Top rated", discover(k, "movie", "&sort_by=vote_average.desc&with_original_language=${l.code}&vote_count.gte=150", Kind.MOVIE)),
+            CollectionTab("Movies", discover(k, "movie", "&sort_by=popularity.desc&with_original_language=${l.code}", Kind.MOVIE)),
+            CollectionTab("Series", discover(k, "tv", "&sort_by=popularity.desc&with_original_language=${l.code}", Kind.SERIES)),
+            CollectionTab("Top rated", discover(k, "movie", "&sort_by=vote_average.desc&with_original_language=${l.code}&vote_count.gte=5", Kind.MOVIE)),
             CollectionTab(
                 "Latest",
-                discover(k, "movie", "&sort_by=primary_release_date.desc&with_original_language=${l.code}&vote_count.gte=5&primary_release_date.lte=${LocalDate.now()}", Kind.MOVIE)
+                discover(k, "movie", "&sort_by=primary_release_date.desc&with_original_language=${l.code}&primary_release_date.lte=${LocalDate.now()}", Kind.MOVIE)
             )
         )
     )
@@ -58,8 +58,8 @@ object Feeds {
 
     fun southIndian(k: String) = MediaCollection(
         "lang:south", "South Indian", "Telugu • Tamil • Malayalam • Kannada", listOf(
-            CollectionTab("Popular") { p -> southPage(k, "popularity.desc", 15, p) },
-            CollectionTab("Top rated") { p -> southPage(k, "vote_average.desc", 150, p) }
+            CollectionTab("Popular") { p -> southPage(k, "popularity.desc", 0, p) },
+            CollectionTab("Top rated") { p -> southPage(k, "vote_average.desc", 5, p) }
         )
     )
 
