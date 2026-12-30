@@ -56,6 +56,7 @@ import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvType
+import com.raman.coverflix.cs.BrowserSession
 import com.raman.coverflix.cs.CsHost
 import com.raman.coverflix.cs.CsResolver
 import com.raman.coverflix.cs.RequestTrail
@@ -86,12 +87,16 @@ val LocalOpenSources = staticCompositionLocalOf<() -> Unit> { {} }
 private suspend fun <T> plugin(ms: Long = 180_000L, onError: (String) -> Unit = {}, block: suspend () -> T?): T? {
     val result = withTimeoutOrNull(ms) {
         withContext(Dispatchers.IO) {
+            // Marks these requests as the viewer's own visit, which may show a verification box.
+            BrowserSession.sourcePage.incrementAndGet()
             try {
                 Result.success(block())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Result.failure<T?>(e)
+            } finally {
+                BrowserSession.sourcePage.decrementAndGet()
             }
         }
     }
