@@ -34,6 +34,9 @@ import java.util.concurrent.TimeUnit
 object BrowserSession {
     private class Reply(val status: Int, val type: String, val body: String)
 
+    /** Above zero while the source page is loading something. Only then may the verification box appear. */
+    val sourcePage = java.util.concurrent.atomic.AtomicInteger(0)
+
     private val sessions = ConcurrentHashMap<String, WebView>()
     private val waiting = ConcurrentHashMap<String, Pair<CountDownLatch, Array<Reply?>>>()
     private val cancelledUntil = ConcurrentHashMap<String, Long>()
@@ -66,7 +69,11 @@ object BrowserSession {
         if (!challenge || CfClearance.searchDepth.get() > 0 || Looper.myLooper() == Looper.getMainLooper()) {
             return@Interceptor response
         }
-        val reply = runCatching { through(request) }.getOrNull() ?: return@Interceptor response
+        // Background link searches never prompt and never queue: a site not verified yet is simply skipped.
+        val reply = runCatching {
+            if (sourcePage.get() > 0) through(request)
+            else sessions[request.url.host]?.let { fetch(it, request) }?.takeIf { !blocked(it.status, it.body) }
+        }.getOrNull() ?: return@Interceptor response
         response.close()
         RequestTrail.add("${reply.status} ${request.url.host} in the verified browser, ${reply.body.length} chars")
         val type = reply.type.ifBlank { "text/html; charset=utf-8" }
