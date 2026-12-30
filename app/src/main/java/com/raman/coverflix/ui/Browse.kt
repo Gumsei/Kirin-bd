@@ -1,5 +1,6 @@
 package com.raman.coverflix.ui
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,13 +18,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -101,6 +100,7 @@ private class Pager(val tab: CollectionTab) {
         if (loading || end) return
         loading = true
         stalled = false
+        failed = false
         // "finally": a cancelled request must never leave the pager stuck on loading.
         try {
             var errors = 0
@@ -153,16 +153,20 @@ private class Pager(val tab: CollectionTab) {
 fun CollectionScreen(c: MediaCollection, data: AppData, onBack: () -> Unit, onOpen: (Title) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var tabIdx by remember(c) { mutableIntStateOf(0) }
-    val pager = remember(c, tabIdx) { Pager(c.tabs[tabIdx]) }
-    val grid = rememberLazyGridState()
-    val nearEnd by remember(grid) {
-        derivedStateOf {
-            val last = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            last >= grid.layoutInfo.totalItemsCount - 9
-        }
-    }
+    // Each tab keeps its own list and scroll position, so going back to one doesn't load it all again.
+    val pagers = remember(c) { c.tabs.map { Pager(it) } }
+    val grids = remember(c) { c.tabs.map { LazyGridState() } }
+    val pager = pagers[tabIdx]
+    val grid = grids[tabIdx]
     // Collected one at a time, so scrolling while a page is on its way doesn't cancel it.
-    LaunchedEffect(pager) { snapshotFlow { nearEnd to pager.items.size }.collect { if (it.first) pager.next() } }
+    LaunchedEffect(pager) {
+        snapshotFlow {
+            val last = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            // An empty tab always wants its first page, whatever the grid last looked like.
+            val wanted = pager.items.isEmpty() || last >= grid.layoutInfo.totalItemsCount - 9
+            wanted to pager.items.size
+        }.collect { if (it.first) pager.next() }
+    }
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().background(cs.background).statusBarsPadding()) {
