@@ -507,6 +507,27 @@ private fun ExoPlayback(
     val retried = remember(exo) { intArrayOf(0) }
     val counted = remember(exo) { booleanArrayOf(false) }
 
+    // Live TV: many providers allow one connection, and refuse or stall a channel while the last one still looks open.
+    val liveChannel = ctx?.title?.id?.startsWith("live:") == true
+    var liveRetry by remember(exo) { mutableIntStateOf(0) }
+    DisposableEffect(exo) { onDispose { if (liveChannel) dropIdleConnections() } }
+    LaunchedEffect(exo, liveRetry) {
+        if (!liveChannel) return@LaunchedEffect
+        if (liveRetry > 0) {
+            buffering = true
+            exo.stop()
+            dropIdleConnections()
+            delay(1_000L * liveRetry.coerceAtMost(3))
+            exo.seekToDefaultPosition()
+            exo.prepare()
+            exo.playWhenReady = !session.holdPaused
+        }
+        // Still nothing after 12 s: start the channel again, the way closing and reopening it would.
+        delay(12_000)
+        if (exo.playbackState == androidx.media3.common.Player.STATE_READY) liveRetry = 0
+        else if (liveRetry < 5 && error == null) liveRetry++
+    }
+
     // Where playback picked up, so the viewer can say "no, from the start". Shown for a few seconds as a pill.
     var resumedAt by remember(exo) { mutableLongStateOf(0L) }
     LaunchedEffect(exo) {
@@ -659,12 +680,17 @@ private fun ExoPlayback(
                         exo.prepare()
                         exo.playWhenReady = true
                     }
+                    // A live channel that was refused or dropped is asked for again, after a pause (error codes 2xxx are network ones).
+                    liveChannel && e.errorCode in 2000..2999 && liveRetry < 5 -> { buffering = true; liveRetry++ }
                     // A dropped connection / timeout deserves one more go on the same stream, resuming where it broke.
                     retried[0] < 1 && isTransient(e) -> { retried[0]++; exo.prepare(); exo.playWhenReady = true }
                     else -> {
                         buffering = false
                         // Dead link, bad codec, repeated network failure: move to the next-best stream if there is one.
-                        if (!failoverKeepingPosition("couldn’t play (${e.errorCodeName})")) error = e.errorCodeName
+                        // The server's own status number says why: 401 or 403 refused, 404 gone, 5xx their fault.
+                        val status = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                        val reason = e.errorCodeName + status?.let { " ($it)" }.orEmpty()
+                        if (!failoverKeepingPosition("couldn’t play ($reason)")) error = reason
                     }
                 }
             }
@@ -1969,6 +1995,11 @@ private fun fmtTime(ms: Long): String {
 
 /** The video plus every subtitle track that came with the stream or from subtitle addons (shown under the CC button). */
 /** Network hiccups worth one more try on the same stream before giving up on it. */
+/** Closes kept-alive connections, which a provider can still count as someone watching. Off the main thread. */
+private fun dropIdleConnections() {
+    kotlin.concurrent.thread { runCatching { com.raman.coverflix.data.PlaybackNet.client.connectionPool.evictAll() } }
+}
+
 private fun isTransient(e: PlaybackException): Boolean = e.errorCode in setOf(
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
