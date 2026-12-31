@@ -66,7 +66,10 @@ object CsResolver {
     private fun keyOf(api: MainAPI) = "CloudStream · ${api.name}"
 
     fun streams(host: CsHost, q: CsQuery): Flow<List<Stream>> = channelFlow {
+        val began = SystemClock.elapsedRealtime()
         host.ensureLoaded()
+        val ready = SystemClock.elapsedRealtime()
+        SearchTimes.last["Loading plugins"] = seconds(ready - began)
         val gate = Semaphore(8)
         // Sources that have worked and answer fast go first; every source is still asked.
         val all = sourcesFor(host, q)
@@ -87,6 +90,10 @@ object CsResolver {
                         emptyList()
                     }
                     val ms = SystemClock.elapsedRealtime() - t0
+                    val queued = t0 - ready
+                    SearchTimes.last[keyOf(api)] = seconds(ms) +
+                        (if (failed) ", failed" else ", ${found.size} links") +
+                        (if (queued > 500) ", waited ${seconds(queued)} for a turn" else "")
                     SourceHealth.recordFetch(
                         keyOf(api),
                         when {
@@ -102,6 +109,8 @@ object CsResolver {
             }
         }
     }
+
+    private fun seconds(ms: Long) = String.format(java.util.Locale.US, "%.1f s", ms / 1000.0)
 
     private suspend fun fromSource(api: MainAPI, q: CsQuery): List<Stream> {
         val hit = search(api, q) ?: return emptyList()
@@ -224,4 +233,9 @@ object CsResolver {
             ?.takeIf { it.contains("cf_clearance") && !has("Cookie") }?.let { h["Cookie"] = it }
         return h
     }
+}
+
+/** How long each CloudStream source took the last time it was asked, shown under the stream list. */
+object SearchTimes {
+    val last = androidx.compose.runtime.mutableStateMapOf<String, String>()
 }
