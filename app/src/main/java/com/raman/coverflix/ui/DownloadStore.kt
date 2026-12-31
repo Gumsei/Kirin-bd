@@ -43,6 +43,10 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 
+/** Magnets and the in-app torrent stream can't be saved. Other links on this phone are a plugin's own relay, and can. */
+internal fun isDownloadableUrl(url: String) =
+    url.startsWith("http", true) && !Regex("http://127\\.0\\.0\\.1:\\d+/stream").matches(url)
+
 /**
  * Offline downloads on Media3: direct files (MP4 / MKV), HLS and DASH, with the stream's own request headers.
  * Media lives in a cache that is never evicted, and the player reads from it, so a download plays without a network.
@@ -113,7 +117,7 @@ object DownloadStore {
     fun start(c: Context, play: PlayCtx, url: String, headers: Map<String, String> = play.headers) {
         val app = c.applicationContext
         fun say(m: String) = Toast.makeText(app, m, Toast.LENGTH_LONG).show()
-        if (!url.startsWith("http", true) || url.startsWith("http://127.0.0.1")) {
+        if (!isDownloadableUrl(url)) {
             say("Torrents and web pages can't be downloaded. Pick a direct or HLS source.")
             return
         }

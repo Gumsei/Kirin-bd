@@ -291,6 +291,14 @@ private fun StreamsFullScreen(
                             color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium
                         )
                     }
+                    val times = com.raman.coverflix.cs.SearchTimes.last.toList().sortedBy { it.first }
+                    if (times.isNotEmpty()) item(key = "times") {
+                        Text(
+                            "Last search times\n" + times.joinToString("\n") { "${it.first.removePrefix("CloudStream · ")}: ${it.second}" },
+                            Modifier.padding(top = 20.dp), color = Color.White.copy(alpha = 0.6f),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                     item { Spacer(Modifier.navigationBarsPadding()) }
                 }
             }
